@@ -117,25 +117,25 @@ export function FoldedTowelsGraphic({ className = "w-28 h-24" }: { className?: s
       <svg viewBox="0 0 120 100" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
         {/* Shadow */}
         <ellipse cx="60" cy="92" rx="46" ry="7" fill="#000000" fillOpacity="0.15" />
-        
+
         {/* Bottom Towel (Lavender/Indigo) */}
         <rect x="12" y="66" width="96" height="22" rx="8" fill="url(#towel-bot)" />
         <path d="M12 76 C20 72 40 72 60 76 C80 80 100 80 108 76" stroke="#C084FC" strokeWidth="1.5" strokeOpacity="0.4" />
-        
+
         {/* Middle Towel (Cyan / Savi Brand) */}
         <rect x="18" y="44" width="84" height="20" rx="7" fill="url(#towel-mid)" />
         <path d="M18 53 C26 50 44 50 60 53 C76 56 94 56 102 53" stroke="#FFFFFF" strokeWidth="1.5" strokeOpacity="0.6" />
-        
+
         {/* Top Towel (Crisp White / Mint) */}
         <rect x="25" y="24" width="70" height="18" rx="6" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.5" />
         <rect x="27" y="26" width="66" height="4" rx="2" fill="#E0F2FE" />
-        
+
         {/* Lavender Flower / Soap bar on top */}
         <g transform="translate(48, 8)">
           <circle cx="12" cy="10" r="7" fill="#0FFFFF" />
           <path d="M12 4 L14 9 L19 10 L14 12 L12 17 L10 12 L5 10 L10 9 Z" fill="#07131F" />
         </g>
-        
+
         {/* Sparkles */}
         <path d="M96 20 L98 24 L102 25 L98 27 L96 31 L94 27 L90 25 L94 24 Z" fill="#0FFFFF" />
         <path d="M16 38 L17 41 L20 42 L17 43 L16 46 L15 43 L12 42 L15 41 Z" fill="#38BDF8" />

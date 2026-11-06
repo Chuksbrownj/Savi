@@ -190,6 +190,12 @@ export default function Business() {
     state: "Lagos",
   });
 
+  // Top Header Modals & Drawers
+  const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showNotificationsDrawer, setShowNotificationsDrawer] = useState(false);
+  const [showProfileDropdown, setShowProfileDropdown] = useState(false);
+  const [selectedBranchName, setSelectedBranchName] = useState("FreshWash Lekki Hub (Primary)");
+
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -539,7 +545,10 @@ export default function Business() {
         </div>
 
         {/* Growth Promo Card in Sidebar */}
-        <div className="mt-8 rounded-2xl bg-gradient-to-br from-[#E0FAFB] to-white dark:from-[#162D40] dark:to-[#102334] border border-cyan-200/60 dark:border-[#284457] p-4 shadow-2xs relative overflow-hidden">
+        <button
+          onClick={() => setActiveTab("Reports & Analytics")}
+          className="mt-8 w-full text-left rounded-2xl bg-gradient-to-br from-[#E0FAFB] to-white dark:from-[#162D40] dark:to-[#102334] border border-cyan-200/60 dark:border-[#284457] p-4 shadow-2xs relative overflow-hidden cursor-pointer hover:border-cyan-400 transition-colors"
+        >
           <p className="text-xs font-black text-[#102235] dark:text-[#F4FBFF] leading-snug max-w-[130px]">
             Grow Your Laundry Business with Savi
           </p>
@@ -556,7 +565,7 @@ export default function Business() {
               <ChevronRight size={14} />
             </div>
           </div>
-        </div>
+        </button>
       </aside>
 
       {/* Main Content */}
@@ -581,7 +590,10 @@ export default function Business() {
               <ThemeToggle />
               
               <button
-                onClick={fetchData}
+                onClick={() => {
+                  fetchData();
+                  setShowNotificationsDrawer(!showNotificationsDrawer);
+                }}
                 title="Notifications"
                 className="relative p-2.5 rounded-xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-50 dark:hover:bg-[#162D40] transition-colors cursor-pointer"
               >
@@ -590,22 +602,66 @@ export default function Business() {
               </button>
 
               <button
-                title="Help & Support"
+                onClick={() => setShowHelpModal(true)}
+                title="Help & Operations Guide"
                 className="p-2.5 rounded-xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-50 dark:hover:bg-[#162D40] transition-colors cursor-pointer"
               >
                 <HelpCircle size={16} />
               </button>
 
               {/* User Profile */}
-              <div className="flex items-center gap-3 pl-2 border-l border-slate-200/80 dark:border-[#284457]">
-                <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white font-bold text-xs ring-2 ring-white dark:ring-[#102334] shadow-xs">
-                  FW
-                </div>
-                <div className="hidden sm:block text-left">
-                  <p className="text-xs font-bold text-[#102235] dark:text-[#F4FBFF] leading-tight">FreshWash Laundry</p>
-                  <p className="text-[10px] font-semibold text-slate-400 dark:text-[#A8BBC9]">Business Operator</p>
-                </div>
-                <ChevronDown size={14} className="text-slate-400 dark:text-[#A8BBC9]" />
+              <div className="relative">
+                <button
+                  onClick={() => setShowProfileDropdown(!showProfileDropdown)}
+                  className="flex items-center gap-3 pl-2 border-l border-slate-200/80 dark:border-[#284457] cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white font-bold text-xs ring-2 ring-white dark:ring-[#102334] shadow-xs">
+                    FW
+                  </div>
+                  <div className="hidden sm:block text-left">
+                    <p className="text-xs font-bold text-[#102235] dark:text-[#F4FBFF] leading-tight">FreshWash Laundry</p>
+                    <p className="text-[10px] font-semibold text-slate-400 dark:text-[#A8BBC9]">{selectedBranchName}</p>
+                  </div>
+                  <ChevronDown size={14} className="text-slate-400 dark:text-[#A8BBC9]" />
+                </button>
+
+                {showProfileDropdown && (
+                  <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-3 shadow-2xl space-y-2 text-xs">
+                    <div className="p-2 rounded-xl bg-slate-50 dark:bg-[#07131F]">
+                      <p className="font-extrabold text-[#102235] dark:text-[#F4FBFF]">FreshWash Laundry Hub</p>
+                      <p className="text-[10px] text-slate-400">ID: BIZ-LAG-00412 • Lekki Phase 1</p>
+                    </div>
+                    <div className="space-y-1">
+                      <button
+                        onClick={() => {
+                          setActiveTab("Branches");
+                          setShowProfileDropdown(false);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#162D40] font-bold text-[#102235] dark:text-[#F4FBFF] cursor-pointer"
+                      >
+                        🏢 Manage Branches ({branches.length || 1})
+                      </button>
+                      <button
+                        onClick={() => {
+                          setActiveTab("Staff Management");
+                          setShowProfileDropdown(false);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#162D40] font-bold text-[#102235] dark:text-[#F4FBFF] cursor-pointer"
+                      >
+                        👥 Staff Roster & Roles
+                      </button>
+                      <button
+                        onClick={() => {
+                          showToast("Session refreshed. Role: Business Owner");
+                          setShowProfileDropdown(false);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#162D40] text-cyan-600 dark:text-[#0FFFFF] font-bold cursor-pointer"
+                      >
+                        🔄 Refresh Operator State
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </header>
@@ -1977,12 +2033,106 @@ export default function Business() {
               )}
               <button
                 onClick={() => setSelectedOrder(null)}
-                className="rounded-xl border border-slate-200 px-5 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 px-5 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 Close
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Help & Operations Guide Modal */}
+      {showHelpModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#102334] border border-slate-200 dark:border-[#284457] p-6 space-y-4 shadow-2xl text-[#102235] dark:text-[#F4FBFF]">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="grid h-8 w-8 place-items-center rounded-xl bg-cyan-400/20 text-cyan-700 dark:text-[#0FFFFF]">
+                  <HelpCircle size={18} />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm">Savi Business Operations Guide</h3>
+                  <p className="text-[10px] text-slate-400">Order workflow & courier dispatch policies</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowHelpModal(false)}
+                className="rounded-full p-1 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#07131F] p-3 space-y-1">
+                <p className="font-bold text-cyan-700 dark:text-[#0FFFFF]">1. Order Intake & Verification</p>
+                <p className="text-slate-500 dark:text-[#A8BBC9] leading-relaxed">
+                  New customer orders arrive in &quot;Awaiting Payment&quot; or &quot;Awaiting Pickup Assignment&quot;. Operators verify payment or approve pay-on-delivery.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#07131F] p-3 space-y-1">
+                <p className="font-bold text-cyan-700 dark:text-[#0FFFFF]">2. Dispatch Assignment</p>
+                <p className="text-slate-500 dark:text-[#A8BBC9] leading-relaxed">
+                  Only businesses control rider assignment. Select an &quot;Online&quot; rider from your roster. The rider receives turn-by-turn routing via OpenMapX.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#07131F] p-3 space-y-1">
+                <p className="font-bold text-cyan-700 dark:text-[#0FFFFF]">3. Laundry Processing Queue</p>
+                <p className="text-slate-500 dark:text-[#A8BBC9] leading-relaxed">
+                  Follow the enforced audit sequence: Sorting → Washing → Drying → Ironing → Packaging → Ready For Delivery.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-[#284457]">
+              <span className="text-[11px] text-slate-400">Savi Ops Desk: support@savi.app</span>
+              <button
+                onClick={() => setShowHelpModal(false)}
+                className="rounded-xl bg-[#0FFFFF] px-4 py-2 text-xs font-black text-[#07131F] hover:opacity-90 cursor-pointer"
+              >
+                Got It
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Notifications Dropdown Panel */}
+      {showNotificationsDrawer && (
+        <div className="fixed top-20 right-8 z-50 w-80 rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-2xl space-y-4 text-[#102235] dark:text-[#F4FBFF]">
+          <div className="flex items-center justify-between">
+            <h3 className="font-extrabold text-sm">Hub Notifications</h3>
+            <button
+              onClick={() => setShowNotificationsDrawer(false)}
+              className="rounded-full p-1 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <div className="space-y-2 text-xs">
+            <div className="rounded-xl bg-cyan-50/60 dark:bg-cyan-950/30 p-2.5 border border-cyan-200/50 dark:border-cyan-900/50">
+              <p className="font-bold text-cyan-900 dark:text-cyan-200">New Order Submitted</p>
+              <p className="text-slate-500 dark:text-slate-400 mt-0.5">Order #LDY-00123 requires pickup rider assignment.</p>
+              <span className="text-[10px] text-slate-400 mt-1 block">5 mins ago</span>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-[#07131F] p-2.5">
+              <p className="font-bold">Rider Availability</p>
+              <p className="text-slate-500 dark:text-slate-400 mt-0.5">Daniel Okafor changed status to Online in Ikeja Hub.</p>
+              <span className="text-[10px] text-slate-400 mt-1 block">15 mins ago</span>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              showToast("All notifications marked as read");
+              setShowNotificationsDrawer(false);
+            }}
+            className="w-full text-center text-xs font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline cursor-pointer"
+          >
+            Mark all as read
+          </button>
         </div>
       )}
     </div>
