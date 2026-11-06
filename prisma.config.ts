@@ -13,7 +13,7 @@ import { defineConfig } from 'prisma/config';
  *   - prisma studio
  *
  * The DATABASE_URL env var is provided:
- *   - Locally: via .env.development
+ *   - Locally: via .env or .env.development
  *   - CI/CD: via secrets
  */
 export default defineConfig({

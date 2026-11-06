@@ -12,7 +12,11 @@
     "@prisma/client": "^7.8.0",
     "@supabase/supabase-js": "^2.110.8",
     "next": "16.2.11",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "@prisma/adapter-pg": "^7.8.0",
+    "argon2": "^0.44.0",
+    "jose": "^6.1.0",
+    "pg": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^20",

@@ -2,67 +2,67 @@
 
 @plugin "tailwindcss-animate";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: 0 0% 100%;
-  --foreground: 224 71.4% 4.1%;
+  --background: 202 55% 97.5%;
+  --foreground: 210 54% 13.5%;
   
   --card: 0 0% 100%;
-  --card-foreground: 224 71.4% 4.1%;
+  --card-foreground: 210 54% 13.5%;
   
   --popover: 0 0% 100%;
-  --popover-foreground: 224 71.4% 4.1%;
+  --popover-foreground: 210 54% 13.5%;
   
-  --primary: 180 100% 40%;
-  --primary-foreground: 0 0% 100%;
+  --primary: 180 100% 50%;
+  --primary-foreground: 210 54% 13.5%;
   
-  --secondary: 180 10% 95%;
-  --secondary-foreground: 224 71.4% 4.1%;
+  --secondary: 202 40% 93%;
+  --secondary-foreground: 210 54% 13.5%;
   
-  --muted: 220 14.3% 95.9%;
-  --muted-foreground: 220 8.9% 46.1%;
+  --muted: 202 35% 94%;
+  --muted-foreground: 211 19% 40%;
   
-  --accent: 180 100% 96%;
-  --accent-foreground: 180 100% 10%;
+  --accent: 180 100% 94%;
+  --accent-foreground: 210 54% 13.5%;
   
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 210 20% 98%;
+  --destructive: 355 65% 57%;
+  --destructive-foreground: 0 0% 100%;
   
-  --border: 220 13% 91%;
-  --input: 220 13% 91%;
-  --ring: 180 100% 40%;
+  --border: 199 37% 90.4%;
+  --input: 199 37% 90.4%;
+  --ring: 180 100% 45%;
   
-  --radius: 0.5rem;
+  --radius: 1rem;
 }
 
 .dark {
-  --background: 224 71.4% 4.1%;
-  --foreground: 210 20% 98%;
+  --background: 210 64% 7%;
+  --foreground: 203 100% 98%;
   
-  --card: 224 71.4% 4.1%;
-  --card-foreground: 210 20% 98%;
+  --card: 209 53% 13.3%;
+  --card-foreground: 203 100% 98%;
   
-  --popover: 224 71.4% 4.1%;
-  --popover-foreground: 210 20% 98%;
+  --popover: 209 53% 13.3%;
+  --popover-foreground: 203 100% 98%;
   
   --primary: 180 100% 50%;
-  --primary-foreground: 224 71.4% 4.1%;
+  --primary-foreground: 210 64% 7%;
   
-  --secondary: 215 27.9% 16.9%;
-  --secondary-foreground: 210 20% 98%;
+  --secondary: 207 49% 17%;
+  --secondary-foreground: 203 100% 98%;
   
-  --muted: 215 27.9% 16.9%;
-  --muted-foreground: 217.9 10.6% 64.9%;
+  --muted: 207 49% 17%;
+  --muted-foreground: 206 22% 72.4%;
   
-  --accent: 180 100% 12%;
-  --accent-foreground: 180 100% 90%;
+  --accent: 180 100% 15%;
+  --accent-foreground: 180 100% 95%;
   
-  --destructive: 0 62.8% 30.6%;
-  --destructive-foreground: 210 20% 98%;
+  --destructive: 355 65% 57%;
+  --destructive-foreground: 0 0% 100%;
   
-  --border: 215 27.9% 16.9%;
-  --input: 215 27.9% 16.9%;
+  --border: 205 37% 24.9%;
+  --input: 205 37% 24.9%;
   --ring: 180 100% 50%;
 }
 
@@ -96,3 +96,293 @@ body {
   background-color: var(--background);
   color: var(--foreground);
 }
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, Helvetica, sans-serif; }
+button, input, textarea, select { font: inherit; }
+button { cursor: pointer; }
+
+/* ========================================================= */
+/* PREMIUM SAVI DARK THEME SYSTEM                            */
+/* Obsidian depth, glass surfaces, and vibrant neon accents  */
+/* ========================================================= */
+
+.dark, html.dark {
+  color-scheme: dark;
+}
+
+html.dark body,
+.dark body {
+  background-color: #070d18 !important;
+  color: #f1f5f9 !important;
+}
+
+/* Background layers in dark mode: outer wrappers & arbitrary classes */
+html.dark [class*="bg-[#f6f9fb]"],
+html.dark [class*="bg-[#f5f8fa]"],
+html.dark [class*="bg-slate-50"],
+html.dark [class*="bg-neutral-50"],
+html.dark [class*="bg-gray-50"],
+.dark .bg-slate-50,
+.dark [class*="bg-[#f6f9fb]"],
+.dark [class*="bg-[#f5f8fa]"] {
+  background-color: #070d18 !important;
+}
+
+/* Cards & Surface panels in dark mode */
+html.dark [class*="bg-white"],
+.dark .bg-white {
+  background-color: #0d1629 !important;
+}
+
+/* Inner sub-cards, stage steps, and secondary containers */
+html.dark [class*="bg-slate-50/"],
+html.dark [class*="bg-slate-100"],
+html.dark [class*="bg-gray-100"],
+html.dark [class*="bg-neutral-100"],
+.dark .bg-slate-100,
+.dark .bg-gray-100 {
+  background-color: #121c33 !important;
+}
+
+html.dark [class*="bg-slate-200"],
+html.dark [class*="bg-gray-200"],
+.dark .bg-slate-200 {
+  background-color: #182542 !important;
+}
+
+/* Glassmorphism / header translucency */
+html.dark [class*="bg-white/95"],
+html.dark [class*="bg-white/90"],
+html.dark [class*="bg-white/80"],
+.dark .bg-white\/95,
+.dark .bg-white\/90,
+.dark .bg-white\/80 {
+  background-color: rgba(13, 22, 41, 0.94) !important;
+  backdrop-filter: blur(12px) !important;
+}
+
+/* Headings and primary text in dark mode */
+html.dark h1,
+html.dark h2,
+html.dark h3,
+html.dark h4,
+html.dark [class*="text-slate-900"],
+html.dark [class*="text-gray-900"],
+html.dark [class*="text-black"],
+.dark h1,
+.dark h2,
+.dark h3,
+.dark h4,
+.dark .text-slate-900,
+.dark .text-gray-900,
+.dark .text-black,
+.dark .text-\[\#071827\]:not(.bg-\[\#0FFFFF\] *):not(.bg-\[\#0FFFFF\]) {
+  color: #f8fafc !important;
+}
+
+html.dark [class*="text-slate-800"],
+html.dark [class*="text-gray-800"],
+.dark .text-slate-800,
+.dark .text-gray-800 {
+  color: #f1f5f9 !important;
+}
+
+html.dark [class*="text-slate-700"],
+html.dark [class*="text-gray-700"],
+.dark .text-slate-700,
+.dark .text-gray-700 {
+  color: #cbd5e1 !important;
+}
+
+html.dark [class*="text-slate-600"],
+html.dark [class*="text-gray-600"],
+.dark .text-slate-600,
+.dark .text-gray-600 {
+  color: #94a3b8 !important;
+}
+
+html.dark [class*="text-slate-500"],
+html.dark [class*="text-gray-500"],
+.dark .text-slate-500,
+.dark .text-gray-500 {
+  color: #94a3b8 !important;
+}
+
+html.dark [class*="text-slate-400"],
+html.dark [class*="text-gray-400"],
+.dark .text-slate-400,
+.dark .text-gray-400 {
+  color: #64748b !important;
+}
+
+/* Border styling in dark mode */
+html.dark [class*="border-slate-100"],
+html.dark [class*="border-slate-200"],
+html.dark [class*="border-gray-100"],
+html.dark [class*="border-gray-200"],
+html.dark [class*="border-border"],
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-gray-100,
+.dark .border-gray-200,
+.dark .border-border {
+  border-color: #1c2b46 !important;
+}
+
+html.dark [class*="border-slate-300"],
+.dark .border-slate-300 {
+  border-color: #273b5e !important;
+}
+
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1c2b46 !important;
+}
+
+/* Inputs & Modals */
+.dark input:not([type="checkbox"]):not([type="radio"]),
+.dark textarea,
+.dark select,
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark textarea,
+html.dark select {
+  background-color: #0b1222 !important;
+  color: #f8fafc !important;
+  border-color: #1c2b46 !important;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b !important;
+}
+
+/* Accent boxes in dark mode */
+html.dark [class*="bg-cyan-50"],
+.dark [class*="bg-cyan-50"] {
+  background-color: rgba(15, 255, 255, 0.08) !important;
+  color: #67e8f9 !important;
+}
+
+html.dark [class*="bg-emerald-50"],
+.dark [class*="bg-emerald-50"] {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+  color: #34d399 !important;
+}
+
+html.dark [class*="bg-amber-50"],
+.dark [class*="bg-amber-50"] {
+  background-color: rgba(245, 158, 11, 0.12) !important;
+}
+
+html.dark [class*="text-amber-900"],
+html.dark [class*="text-amber-800"],
+html.dark [class*="text-amber-700"],
+.dark [class*="text-amber-900"],
+.dark [class*="text-amber-800"],
+.dark [class*="text-amber-700"] {
+  color: #fcd34d !important;
+}
+
+html.dark [class*="border-amber-100"],
+html.dark [class*="border-amber-200"],
+.dark [class*="border-amber-100"],
+.dark [class*="border-amber-200"] {
+  border-color: rgba(245, 158, 11, 0.25) !important;
+}
+
+html.dark [class*="bg-purple-50"],
+.dark [class*="bg-purple-50"] {
+  background-color: rgba(168, 85, 247, 0.12) !important;
+  color: #c084fc !important;
+}
+
+html.dark [class*="bg-red-50"],
+.dark [class*="bg-red-50"] {
+  background-color: rgba(239, 68, 68, 0.12) !important;
+  color: #f87171 !important;
+}
+
+html.dark [class*="bg-blue-50"],
+.dark [class*="bg-blue-50"] {
+  background-color: rgba(59, 130, 246, 0.12) !important;
+  color: #60a5fa !important;
+}
+
+html.dark [class*="text-cyan-800"],
+html.dark [class*="text-cyan-700"],
+html.dark [class*="text-cyan-900"],
+.dark [class*="text-cyan-800"],
+.dark [class*="text-cyan-700"] {
+  color: #38bdf8 !important;
+}
+
+html.dark [class*="text-emerald-800"],
+html.dark [class*="text-emerald-700"],
+html.dark [class*="text-emerald-950"],
+html.dark [class*="text-emerald-900"] {
+  color: #34d399 !important;
+}
+
+html.dark [class*="border-cyan-100"] {
+  border-color: rgba(15, 255, 255, 0.2) !important;
+}
+
+html.dark [class*="border-emerald-100"],
+html.dark [class*="border-emerald-200"] {
+  border-color: rgba(16, 185, 129, 0.25) !important;
+}
+
+/* Hover states */
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover,
+.dark .hover\:bg-gray-50:hover {
+  background-color: #15223c !important;
+}
+
+/* Preserve bright cyan buttons */
+.dark .bg-\[\#0FFFFF\] {
+  background-color: #0FFFFF !important;
+  color: #071827 !important;
+}
+
+.dark .bg-\[\#0FFFFF\] * {
+  color: #071827 !important;
+}
+
+/* Dark mode scrollbars */
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #070d18;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #1c2b46;
+  border-radius: 4px;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #273b5e;
+}
+
+/* ===== Service cards (dark) — crisp solid surfaces, no translucent blur ===== */
+html.dark button.svc-card {
+  background-color: #0d1629 !important;
+  border-color: #1c2b46 !important;
+  opacity: 1 !important;
+  filter: none !important;
+}
+html.dark button.svc-card-selected {
+  background: linear-gradient(160deg, #0f2a3a 0%, #0d1629 70%) !important;
+  border-color: #0FFFFF !important;
+  box-shadow: 0 0 0 2px rgba(15, 255, 255, 0.25), 0 8px 24px -8px rgba(15, 255, 255, 0.35) !important;
+  opacity: 1 !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+}
+html.dark button.svc-card-selected .svc-icon { background-color: rgba(15, 255, 255, 0.14) !important; }
+html.dark button.svc-card .svc-icon { background-color: rgba(15, 255, 255, 0.05) !important; }

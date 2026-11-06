@@ -1,72 +1,49 @@
-# See https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
+# Dependencies
+node_modules/
+**/node_modules/
+.pnpm-store/
+package-lock.json
 
-# compiled output
-dist
-tmp
-out-tsc
+# Next.js & Build outputs
+.next/
+**/.next/
+*.tsbuildinfo
+out/
+build/
+dist/
 
-# dependencies
-node_modules
-node_modules_old/
-
-# IDEs and editors
-/.idea
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-
-# IDE - VSCode
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-
-# misc
-/.sass-cache
-/connect.lock
-/coverage
-/libpeerconnection.log
-npm-debug.log
-yarn-error.log
-testem.log
-/typings
-
-# System Files
-.DS_Store
-Thumbs.db
-
+# NX Cache
 .nx/cache
 .nx/workspace-data
-.nx/migrate-runs
-.claude/worktrees
-.claude/settings.local.json
 
-# Environment files — never commit real secrets
-.env
-.env.*
-!.env.example
+# Environment files
+.env.local
+.env.*.local
 
-# Prisma query engine binaries (platform-specific, regenerated on install)
-prisma/query-engine-*
-node_modules/.prisma
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
-# Build output
-dist/
-build/
-.next/
-.next_old/
+# Test & coverage
+coverage/
+.nyc_output/
 
-# pnpm store (local cache, not for version control)
-.pnpm-store/
+# OpenMapX large data downloads & indexes
+deploy/openmapx/data/*
+!deploy/openmapx/data/.gitkeep
+deploy/openmapx/valhalla_data/*
+!deploy/openmapx/valhalla_data/.gitkeep
+deploy/openmapx/tiles_data/*
+!deploy/openmapx/tiles_data/.gitkeep
+deploy/openmapx/es_data/*
+!deploy/openmapx/es_data/.gitkeep
 
-# Node.js binary archives
-node-v*.tar.*
-nodesource_setup.sh
+# Zip archives & temporary design packages
+*.zip
 
-# Phase planning & build stack docs (internal, not for public repo)
-phase-*.md
-Build Stack For Savi App.md
+# OS Files
+.DS_Store
+Thumbs.db

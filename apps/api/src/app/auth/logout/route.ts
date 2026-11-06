@@ -1,0 +1,2 @@
+import { NextRequest, NextResponse } from "next/server"; import { z } from "zod"; import { prisma } from "../../../lib/prisma"; import { hashRefreshToken } from "../../../lib/auth/tokens";
+export async function POST(req:NextRequest){const p=z.object({refreshToken:z.string().min(20)}).safeParse(await req.json().catch(()=>null)); if(p.success) await prisma.refreshToken.updateMany({where:{tokenHash:hashRefreshToken(p.data.refreshToken),revokedAt:null},data:{revokedAt:new Date()}}); return NextResponse.json({ok:true});}

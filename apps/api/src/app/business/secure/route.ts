@@ -1,0 +1,2 @@
+import { NextRequest, NextResponse } from "next/server"; import { requireUser } from "../../../lib/auth/session";
+export async function GET(req:NextRequest){try{const u=await requireUser(req,["BusinessOwner","Admin","Staff"]); return NextResponse.json({ok:true,userId:u.sub,userType:u.userType});}catch(e){return NextResponse.json({error:String(e).includes("FORBIDDEN")?"Forbidden":"Unauthorized"},{status:String(e).includes("FORBIDDEN")?403:401});}}

@@ -1,0 +1,5 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "../../../lib/prisma";
+import { requireUser } from "../../../lib/auth/session";
+import { authError } from "../../../lib/auth/errors";
+export async function GET(req:NextRequest,{params}:{params:Promise<{id:string}>}){try{const u=await requireUser(req,["Customer"]);const {id}=await params;const c=await prisma.customerProfile.findUnique({where:{userId:String(u.sub)}});if(!c)return NextResponse.json({error:"Customer profile not found"},{status:404});const order=await prisma.order.findFirst({where:{id,customerId:c.id,deletedAt:null},include:{items:{include:{laundryService:true}},pickupAddress:true,deliveryAddress:true,timeline:{orderBy:{createdAt:"asc"}},payments:{orderBy:{createdAt:"desc"}},dispatchTasks:{include:{rider:{include:{user:{select:{fullName:true,phone:true}}}},proofOfDelivery:true}}}});if(!order)return NextResponse.json({error:"Order not found"},{status:404});return NextResponse.json({order});}catch(e){return authError(e)}}

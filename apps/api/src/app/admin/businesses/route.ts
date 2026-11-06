@@ -1,0 +1,2 @@
+import {NextRequest,NextResponse} from "next/server";import {prisma} from "../../../lib/prisma";import {requireUser} from "../../../lib/auth/session";import {authError} from "../../../lib/auth/errors";
+export async function GET(req:NextRequest){try{await requireUser(req,["Admin"]);return NextResponse.json({businesses:await prisma.business.findMany({where:{deletedAt:null},include:{owner:{select:{id:true,fullName:true,email:true,phone:true}},_count:{select:{branches:true,staff:true,riders:true,orders:true}}},orderBy:{createdAt:"desc"}})});}catch(e){return authError(e)}}

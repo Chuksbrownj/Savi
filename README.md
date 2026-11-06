@@ -1,115 +1,49 @@
-# Savi - Dry Cleaning & Laundry Management Platform
+# Savi Laundry Management Platform
 
-Savi is a comprehensive, multi-platform solution designed to digitize and streamline dry cleaning and laundry operations. The platform connects businesses, customers, and dispatch riders through dedicated interfaces, all powered by a robust and highly scalable backend infrastructure.
+Savi is a multi-interface laundry operations platform with one shared data model and three role-specific web applications:
 
-## 🏗 System Architecture
+- **Customer** (`apps/customer`, port 3002) — browse/book laundry, submit pickup details, track orders.
+- **Business** (`apps/business_web`, port 3001) — control orders, payments, processing stages and rider assignments.
+- **Dispatch** (`apps/dispatch`, port 3003) — receive business-assigned pickup/delivery jobs and complete them.
+- **API** (`apps/api`, port 3333) — Next.js route handlers and integrations.
 
-The project operates as a monorepo containing a centralized backend API and multiple dedicated frontend applications:
+> Current implementation note: all four applications are **Next.js/React**, not Flutter/NestJS. The Prisma schema is the intended PostgreSQL domain model. See `AUDIT_REPORT.md` for the gap analysis and recommended next steps.
 
-### 1. Backend API (NestJS)
+## Core operating rules
 
-A highly scalable RESTful API built with NestJS, serving as the central nervous system for all client applications.
+1. The business controls every dispatch movement; riders cannot self-assign.
+2. Customer payments go to the business; rider settlement is separate.
+3. Pickup and return delivery may be platform dispatch, one-way dispatch, or customer-arranged.
+4. Payment state and business approval must be checked server-side before protected transitions.
+5. The customer app is public; business and dispatch apps require private role-based authentication before production.
 
-- **Framework:** NestJS (TypeScript)
-- **Database:** PostgreSQL (via [Supabase](https://supabase.com))
-- **ORM:** Prisma
-- **Caching & Rate Limiting:** Redis (via [Upstash](https://upstash.com))
-- **Authentication:** Custom JWT-based Auth
-- **AI Features:** Google Gemini Integration
+## Local development
 
-### 2. Frontend Applications (Flutter)
+Prerequisites: Node.js 20+ and pnpm 9+.
 
-The user-facing platforms are built with Flutter, allowing seamless deployment to Web, iOS, and Android from a single codebase.
+```bash
+cp .env.example .env
+pnpm install
+pnpm --filter customer dev
+pnpm --filter business_web dev
+pnpm --filter dispatch dev
+pnpm --filter api dev
+```
 
-- **Business Web (`apps/business_web`):** A management dashboard for laundry business owners to track orders, manage customers, and monitor revenue.
-- **Customer App (`apps/customer`):** The primary app for end-users to schedule pickups, track laundry status, and make payments.
-- **Dispatch App (`apps/dispatch`):** A dedicated interface for riders to manage delivery routes and pickup schedules.
+Database setup (after configuring `DATABASE_URL`):
 
----
+```bash
+pnpm exec prisma generate
+pnpm exec prisma migrate dev
+pnpm db:seed
+```
 
-## 🛠 Tech Stack & Integrations
+Do not use production credentials locally and never commit `.env`.
 
-Savi relies on a modern stack of third-party services to handle various operations efficiently (see `.env.example` for configuration variables):
+## Production gate
 
-- **Database:** Supabase (PostgreSQL with transaction pooling)
-- **Caching:** Upstash Serverless Redis
-- **Analytics:** PostHog
-- **Storage:** Cloudflare R2 / Supabase Storage / Cloudinary (S3-compatible bucket for media uploads)
-- **Payments:** Paystack, Flutterwave, Stripe
-- **Notifications:** Firebase Cloud Messaging (FCM), Brevo (Email), Termii (SMS)
-- **Location Services:** Google Maps API
+The current repository is a development prototype. Before production, implement the items marked **P0** in `AUDIT_REPORT.md`, especially authentication/RBAC, real order APIs, server-side workflow validation, payment webhooks, migrations, and end-to-end tests.
 
----
 
-## 🚀 Local Development Setup
-
-### Prerequisites
-
-- Node.js (v18 or higher)
-- pnpm (recommended) or npm/yarn
-- Flutter SDK (for running the frontend apps)
-
-### 1. Backend Setup
-
-1. **Install dependencies:**
-
-   ```bash
-   pnpm install
-   ```
-
-2. **Environment Configuration:**
-   Copy the example environment file and fill in your development keys. (No sensitive keys should ever be committed to version control).
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   _Note: Ensure you have your PostgreSQL URL, Redis credentials, and a secure `JWT_SECRET` configured._
-
-3. **Database Setup (Prisma):**
-   Push the schema to your development database:
-
-   ```bash
-   npx prisma db push
-   # or run migrations if applicable: npx prisma migrate dev
-   ```
-
-4. **Start the API server:**
-   ```bash
-   pnpm run start:dev
-   ```
-
-### 2. Frontend Setup (Example: Business Web)
-
-1. **Navigate to the app directory:**
-
-   ```bash
-   cd apps/business_web
-   ```
-
-2. **Install Flutter dependencies:**
-
-   ```bash
-   flutter pub get
-   ```
-
-3. **Run the app locally:**
-   ```bash
-   flutter run -d chrome
-   ```
-
----
-
-## ☁️ Deployment Summary
-
-The project is structured for easy deployment on modern serverless infrastructure:
-
-- **Backend API:** Optimized for [Vercel](https://vercel.com). Deploy by linking the repository and securely setting your environment variables.
-- **Frontend (Web):** The Flutter web apps are optimized for deployment on Firebase Hosting, Cloudflare Pages, or Vercel via custom build scripts.
-
----
-
-## 🔒 Security Policy
-
-- **Never commit `.env` files or expose sensitive API keys in the repository.**
-- All third-party secrets, keys, and tokens must be managed securely through the environment variables of your hosting provider.
+## Build phases
+See `PHASE_5.md` for the current Dispatch Engine implementation.

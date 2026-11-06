@@ -12,7 +12,10 @@
     "build": "pnpm -r build",
     "dev": "pnpm -r --parallel dev",
     "prepare": "husky",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "qa:static": "node qa/static-check.mjs",
+    "test:unit": "jest --config apps/api/jest.config.cjs --runInBand",
+    "qa": "pnpm qa:static && pnpm test:unit && pnpm type-check && pnpm lint"
   },
   "private": true,
   "dependencies": {
@@ -41,7 +44,6 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.0",
     "express": "^5.2.1",
-    "firebase-admin": "^14.2.0",
     "libphonenumber-js": "^1.13.8",
     "nestjs-pino": "^4.0.0",
     "passport": "^0.7.0",

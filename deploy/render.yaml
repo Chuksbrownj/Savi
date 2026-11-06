@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: savi-api
+    runtime: go
+    rootDir: backend-go
+    buildCommand: go build -tags netgo -ldflags '-s -w' -o app ./cmd/api
+    startCommand: ./app
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: PAYMENT_CONFIG_ENCRYPTION_KEY
+        sync: false
+      - key: PAYMENT_REDIRECT_URL
+        sync: false
+      - key: FLUTTERWAVE_SECRET_HASH
+        sync: false
+      - key: SAVI_CRON_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

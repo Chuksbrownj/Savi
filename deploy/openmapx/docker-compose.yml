@@ -1,0 +1,117 @@
+version: '3.8'
+
+services:
+  # ============================================================================
+  # 1. Elasticsearch 8 for Pelias Geocoding & Address Indexing
+  # ============================================================================
+  pelias_elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: openmapx_elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms2g -Xmx2g"
+      - cluster.name=openmapx-pelias
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cat/health?h=status | grep -q 'green\\|yellow'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - openmapx_net
+
+  # ============================================================================
+  # 2. Pelias API (Search, Autocomplete, Reverse Geocode, Place Lookup)
+  # ============================================================================
+  pelias_api:
+    image: pelias/api:latest
+    container_name: openmapx_pelias_api
+    environment:
+      - PELIAS_CONFIG=/etc/pelias/pelias.json
+      - PORT=4000
+    volumes:
+      - ./pelias.json:/etc/pelias/pelias.json:ro
+    depends_on:
+      pelias_elasticsearch:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - openmapx_net
+
+  # ============================================================================
+  # 3. Pelias Interpolation Service (Exact Street House Numbers)
+  # ============================================================================
+  pelias_interpolation:
+    image: pelias/interpolation:latest
+    container_name: openmapx_pelias_interpolation
+    environment:
+      - PELIAS_CONFIG=/etc/pelias/pelias.json
+      - PORT=4300
+    volumes:
+      - ./pelias.json:/etc/pelias/pelias.json:ro
+      - ./data/interpolation:/data/interpolation
+    restart: unless-stopped
+    networks:
+      - openmapx_net
+
+  # ============================================================================
+  # 4. Valhalla Routing Engine (Dispatch Rider Motorcycle & Auto Routing)
+  # ============================================================================
+  valhalla:
+    image: gisops/valhalla:latest
+    container_name: openmapx_valhalla
+    environment:
+      - build_elevation=False
+      - build_admins=True
+      - build_time_zones=True
+      - server_threads=2
+    volumes:
+      - ./data/valhalla:/custom_files
+    ports:
+      - "8002:8002"
+    restart: unless-stopped
+    networks:
+      - openmapx_net
+
+  # ============================================================================
+  # 5. TileServer GL (OpenStreetMap Vector & Raster Tiles for Lagos/Nigeria)
+  # ============================================================================
+  tileserver:
+    image: maptiler/tileserver-gl:latest
+    container_name: openmapx_tileserver
+    volumes:
+      - ./data/tiles:/data
+    command: -p 8081
+    restart: unless-stopped
+    networks:
+      - openmapx_net
+
+  # ============================================================================
+  # 6. Unified OpenMapX API Gateway (Nginx Reverse Proxy with CORS)
+  # ============================================================================
+  openmapx_gateway:
+    image: nginx:alpine
+    container_name: openmapx_gateway
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - pelias_api
+      - valhalla
+      - tileserver
+    restart: unless-stopped
+    networks:
+      - openmapx_net
+
+networks:
+  openmapx_net:
+    driver: bridge
+
+volumes:
+  es_data:
+    driver: local
+

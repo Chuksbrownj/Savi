@@ -1,0 +1,73 @@
+{
+  "esclient": {
+    "hosts": [
+      {
+        "host": "pelias_elasticsearch",
+        "port": 9200,
+        "protocol": "http"
+      }
+    ]
+  },
+  "elasticsearch": {
+    "settings": {
+      "index": {
+        "number_of_replicas": "0",
+        "number_of_shards": "1",
+        "refresh_interval": "1s"
+      }
+    }
+  },
+  "api": {
+    "port": 4000,
+    "languages": ["en"],
+    "targets": {
+      "auto_discover": true
+    },
+    "localization": {
+      "translations": "/data/translations"
+    },
+    "defaultParameters": {
+      "focus.point.lat": 6.5244,
+      "focus.point.lon": 3.3792,
+      "boundary.country": "NGA"
+    },
+    "services": {
+      "interpolation": {
+        "url": "http://pelias_interpolation:4300"
+      }
+    }
+  },
+  "imports": {
+    "adminLookup": {
+      "enabled": true
+    },
+    "geonames": {
+      "datapath": "/data/geonames",
+      "countryCode": "NG"
+    },
+    "openstreetmap": {
+      "datapath": "/data/osm",
+      "leveldbpath": "/data/leveldb",
+      "import": [
+        {
+          "filename": "nigeria-latest.osm.pbf"
+        }
+      ]
+    },
+    "whosonfirst": {
+      "datapath": "/data/wof",
+      "country": ["NGA"]
+    },
+    "openaddresses": {
+      "datapath": "/data/openaddresses",
+      "files": []
+    },
+    "interpolation": {
+      "datapath": "/data/interpolation",
+      "download": {
+        "streetNetwork": true
+      }
+    }
+  }
+}
+
