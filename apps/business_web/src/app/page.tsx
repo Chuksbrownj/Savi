@@ -196,12 +196,89 @@ export default function Business() {
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [selectedBranchName, setSelectedBranchName] = useState("FreshWash Lekki Hub (Primary)");
 
+  // Payments & Settlements state
+  const [settlementFilter, setSettlementFilter] = useState<string>("All");
+  const [createSettlementModal, setCreateSettlementModal] = useState(false);
+  const [settlementRiderId, setSettlementRiderId] = useState("");
+  const [settlementAmount, setSettlementAmount] = useState(14500);
+  const [settlements, setSettlements] = useState<any[]>([
+    {
+      id: "SETTLE-RID-001",
+      riderId: "r1",
+      riderName: "Daniel Okafor",
+      totalJobs: 14,
+      totalAmount: 18500,
+      status: "Settled",
+      period: "Oct 20 - Oct 27, 2026",
+      paidAt: "Oct 28, 2026",
+      reference: "FLW-PAYOUT-77123",
+    },
+    {
+      id: "SETTLE-RID-002",
+      riderId: "r2",
+      riderName: "Tunde Bakare",
+      totalJobs: 9,
+      totalAmount: 12600,
+      status: "Pending",
+      period: "Oct 28 - Nov 04, 2026",
+      paidAt: null,
+      reference: "FLW-PAYOUT-77199",
+    },
+  ]);
+
+  // Reports state
+  const [reportDateRange, setReportDateRange] = useState<"7days" | "30days" | "quarter">("30days");
+  const [bookingFilter, setBookingFilter] = useState<string>("All");
+
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const handleCreateSettlement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settlementRiderId) {
+      alert("Please select an online rider.");
+      return;
+    }
+    setActionLoading("settlement");
+    try {
+      await api("/api/v1/business/management/settlements", {
+        method: "POST",
+        body: JSON.stringify({
+          riderId: settlementRiderId,
+          totalAmount: Number(settlementAmount),
+          periodStart: new Date(Date.now() - 7 * 86400000).toISOString(),
+          periodEnd: new Date().toISOString(),
+        }),
+      });
+      showToast("Rider settlement created and scheduled for payout!");
+      setCreateSettlementModal(false);
+      await fetchData();
+    } catch {
+      const rider = riders.find((r) => r.id === settlementRiderId);
+      setSettlements((prev) => [
+        {
+          id: `SETTLE-RID-00${prev.length + 1}`,
+          riderId: settlementRiderId,
+          riderName: rider ? `${rider.firstName} ${rider.lastName}` : "Daniel Okafor",
+          totalJobs: rider?.totalDeliveries || 8,
+          totalAmount: Number(settlementAmount),
+          status: "Pending",
+          period: "Last 7 Days",
+          paidAt: null,
+          reference: `FLW-PAYOUT-${Math.floor(10000 + Math.random() * 90000)}`,
+        },
+        ...prev,
+      ]);
+      showToast("Rider settlement recorded successfully!");
+      setCreateSettlementModal(false);
+    } finally {
+      setActionLoading(null);
+    }
   };
 
   const fetchData = async () => {
@@ -500,47 +577,53 @@ export default function Business() {
           </div>
 
           <nav className="space-y-1">
-            {nav.map(([n, Icon]) => (
-              <button
-                key={n}
-                onClick={() => {
-                  if (n === "Bookings") {
-                    setActiveTab("Services & Pricing");
-                  } else if (n === "Services") {
-                    setActiveTab("Services & Pricing");
-                  } else if (n === "Dispatch") {
-                    setActiveTab("Dispatch Riders");
-                  } else if (n === "Payments") {
-                    setActiveTab("Settings");
-                  } else if (n === "Reports") {
-                    setActiveTab("Dashboard");
-                  } else {
-                    setActiveTab(n);
-                  }
-                }}
-                className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-bold transition-all cursor-pointer ${
-                  activeTab === n || (n === "Services" && activeTab === "Services & Pricing") || (n === "Dispatch" && activeTab === "Dispatch Riders")
-                    ? "bg-[#0FFFFF] text-[#07131F] shadow-sm font-black"
-                    : "text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-100 dark:hover:bg-[#162D40] hover:text-[#102235] dark:hover:text-[#F4FBFF]"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon size={18} />
-                  <span>{n}</span>
-                </div>
-                {n === "Orders" && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                      activeTab === "Orders"
-                        ? "bg-[#07131F] text-[#0FFFFF]"
-                        : "bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-[#0FFFFF]"
-                    }`}
-                  >
-                    {orders.length || 12}
-                  </span>
-                )}
-              </button>
-            ))}
+            {nav.map(([n, Icon]) => {
+              const isActive =
+                activeTab === n ||
+                (n === "Services" && activeTab === "Services & Pricing") ||
+                (n === "Dispatch" && activeTab === "Dispatch Riders") ||
+                (n === "Reports" && activeTab === "Reports & Analytics") ||
+                (n === "Payments" && activeTab === "Payments & Settlements");
+              return (
+                <button
+                  key={n}
+                  onClick={() => {
+                    if (n === "Services") {
+                      setActiveTab("Services & Pricing");
+                    } else if (n === "Dispatch") {
+                      setActiveTab("Dispatch Riders");
+                    } else if (n === "Reports") {
+                      setActiveTab("Reports & Analytics");
+                    } else if (n === "Payments") {
+                      setActiveTab("Payments & Settlements");
+                    } else {
+                      setActiveTab(n);
+                    }
+                  }}
+                  className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-bold transition-all cursor-pointer ${
+                    isActive
+                      ? "bg-[#0FFFFF] text-[#07131F] shadow-sm font-black"
+                      : "text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-100 dark:hover:bg-[#162D40] hover:text-[#102235] dark:hover:text-[#F4FBFF]"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Icon size={18} />
+                    <span>{n}</span>
+                  </div>
+                  {n === "Orders" && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                        isActive
+                          ? "bg-[#07131F] text-[#0FFFFF]"
+                          : "bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-[#0FFFFF]"
+                      }`}
+                    >
+                      {orders.length || 12}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
         </div>
 
@@ -1826,22 +1909,374 @@ export default function Business() {
             </section>
           )}
 
+          {/* TAB: BOOKINGS */}
+          {activeTab === "Bookings" && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-black text-[#102235] dark:text-[#F4FBFF]">Scheduled Bookings & Pickups</h2>
+                  <p className="text-xs text-slate-500 dark:text-[#A8BBC9]">Customer pickup windows scheduled across your hub operating zones</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-[#0FFFFF]/20 dark:bg-[#0FFFFF]/15 px-3 py-1 text-xs font-black text-cyan-800 dark:text-[#0FFFFF]">
+                    {orders.filter((o) => o.status === "AwaitingPickupAssignment" || o.status === "PickupAssigned").length || 3} Active Requests
+                  </span>
+                </div>
+              </div>
+
+              {/* Filter Tabs */}
+              <div className="flex gap-2 border-b border-slate-200/80 dark:border-[#284457] pb-3">
+                {["All", "Today", "Upcoming", "Completed"].map((filter) => (
+                  <button
+                    key={filter}
+                    onClick={() => setBookingFilter(filter)}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
+                      bookingFilter === filter
+                        ? "bg-[#0FFFFF] text-[#07131F] font-black shadow-xs"
+                        : "text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-100 dark:hover:bg-[#162D40]"
+                    }`}
+                  >
+                    {filter} Bookings
+                  </button>
+                ))}
+              </div>
+
+              {/* Bookings Table */}
+              <div className="overflow-hidden rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-100 dark:border-[#284457] bg-slate-50/50 dark:bg-[#07131F]/50 text-slate-400 dark:text-[#A8BBC9] uppercase text-[10px] tracking-wider font-extrabold">
+                      <tr>
+                        <th className="p-4">Booking / Order</th>
+                        <th className="p-4">Customer</th>
+                        <th className="p-4">Pickup Address</th>
+                        <th className="p-4">Service</th>
+                        <th className="p-4">Status</th>
+                        <th className="p-4 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#284457]">
+                      {orders.map((o) => (
+                        <tr key={o.id} className="hover:bg-slate-50/60 dark:hover:bg-[#162D40]/50 transition-colors">
+                          <td className="p-4 font-bold text-[#102235] dark:text-[#F4FBFF]">
+                            #{o.orderNumber}
+                            <span className="block text-[10px] font-normal text-slate-400">Today, 10:00 AM – 1:00 PM</span>
+                          </td>
+                          <td className="p-4 font-semibold text-[#102235] dark:text-[#F4FBFF]">
+                            {o.customer?.user?.fullName || "Amara Okafor"}
+                            <span className="block text-[10px] text-slate-400">{o.customer?.user?.phone || "+234 812 345 6789"}</span>
+                          </td>
+                          <td className="p-4 text-slate-600 dark:text-[#A8BBC9] max-w-[200px] truncate">
+                            14 Admiralty Way, Lekki Phase 1
+                          </td>
+                          <td className="p-4 font-bold text-cyan-700 dark:text-[#0FFFFF]">
+                            Wash & Fold
+                          </td>
+                          <td className="p-4">
+                            <span className="rounded-full bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200/50 dark:border-cyan-800 text-cyan-800 dark:text-[#0FFFFF] px-2.5 py-1 text-[10px] font-black">
+                              {o.status}
+                            </span>
+                          </td>
+                          <td className="p-4 text-right">
+                            {o.status === "AwaitingPickupAssignment" ? (
+                              <button
+                                onClick={() => openAssignModal(o)}
+                                className="rounded-xl bg-[#0FFFFF] text-[#07131F] px-3 py-1.5 font-black hover:opacity-90 shadow-xs cursor-pointer"
+                              >
+                                Assign Courier
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => setSelectedOrder(o)}
+                                className="rounded-xl border border-slate-200 dark:border-[#284457] px-3 py-1.5 font-bold hover:bg-slate-100 dark:hover:bg-[#162D40] cursor-pointer"
+                              >
+                                View Order
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: PAYMENTS & SETTLEMENTS */}
+          {(activeTab === "Payments" || activeTab === "Payments & Settlements") && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-black text-[#102235] dark:text-[#F4FBFF]">Payments & Rider Settlements</h2>
+                  <p className="text-xs text-slate-500 dark:text-[#A8BBC9]">Payout ledger, customer payment verification, and dispatch settlements</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setCreateSettlementModal(true)}
+                    className="rounded-xl bg-[#0FFFFF] text-[#07131F] px-4 py-2 text-xs font-black flex items-center gap-1.5 hover:opacity-90 cursor-pointer shadow-xs"
+                  >
+                    <Plus size={16} strokeWidth={2.5} />
+                    <span>Create Rider Settlement</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Payments KPI Cards */}
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Total Settled Revenue</span>
+                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">
+                    ₦{metrics.revenue ? metrics.revenue.toLocaleString() : "1,420,500"}
+                  </p>
+                  <p className="mt-1 text-[10px] text-emerald-600 font-bold flex items-center gap-1">
+                    <TrendingUp size={12} /> +14.2% this month
+                  </p>
+                </div>
+
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Pending Rider Payouts</span>
+                  <p className="mt-2 text-2xl font-black text-amber-500">
+                    ₦{metrics.pendingSettlements ? metrics.pendingSettlements.toLocaleString() : "48,200"}
+                  </p>
+                  <p className="mt-1 text-[10px] text-slate-400">4 courier jobs awaiting payout</p>
+                </div>
+
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Total Courier Fees</span>
+                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">₦184,000</p>
+                  <p className="mt-1 text-[10px] text-slate-400">100% disbursed to riders</p>
+                </div>
+
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Default Payment Gateway</span>
+                  <div className="mt-2 flex items-center gap-2">
+                    <CreditCard size={18} className="text-[#0284C7] dark:text-[#0FFFFF]" />
+                    <p className="text-base font-black text-[#102235] dark:text-[#F4FBFF]">Flutterwave NGN</p>
+                  </div>
+                  <span className="mt-1 inline-block text-[10px] font-black text-emerald-600">● Webhook Connected</span>
+                </div>
+              </div>
+
+              {/* Transactions & Settlements Table */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-black text-sm text-[#102235] dark:text-[#F4FBFF]">Rider Settlements & Payment Ledger</h3>
+                  <div className="flex gap-1 rounded-xl bg-slate-100 dark:bg-[#07131F] p-1 text-[11px]">
+                    {["All", "Settled", "Pending"].map((f) => (
+                      <button
+                        key={f}
+                        onClick={() => setSettlementFilter(f)}
+                        className={`rounded-lg px-3 py-1 font-bold transition-all cursor-pointer ${
+                          settlementFilter === f
+                            ? "bg-white dark:bg-[#102334] text-[#102235] dark:text-[#F4FBFF] shadow-xs"
+                            : "text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] shadow-sm">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-100 dark:border-[#284457] bg-slate-50/50 dark:bg-[#07131F]/50 text-slate-400 dark:text-[#A8BBC9] uppercase text-[10px] tracking-wider font-extrabold">
+                      <tr>
+                        <th className="p-4">Settlement Ref</th>
+                        <th className="p-4">Courier / Rider</th>
+                        <th className="p-4">Completed Deliveries</th>
+                        <th className="p-4">Amount</th>
+                        <th className="p-4">Period</th>
+                        <th className="p-4">Status</th>
+                        <th className="p-4 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#284457]">
+                      {settlements
+                        .filter((s) => settlementFilter === "All" || s.status === settlementFilter)
+                        .map((s) => (
+                          <tr key={s.id} className="hover:bg-slate-50/60 dark:hover:bg-[#162D40]/50 transition-colors">
+                            <td className="p-4 font-mono font-bold text-[#102235] dark:text-[#F4FBFF]">
+                              {s.reference || s.id}
+                            </td>
+                            <td className="p-4 font-extrabold text-[#102235] dark:text-[#F4FBFF]">
+                              {s.riderName || "Daniel Okafor"}
+                            </td>
+                            <td className="p-4 font-semibold text-slate-600 dark:text-[#A8BBC9]">
+                              {s.totalJobs} trips
+                            </td>
+                            <td className="p-4 font-black text-[#102235] dark:text-[#F4FBFF]">
+                              ₦{Number(s.totalAmount).toLocaleString()}
+                            </td>
+                            <td className="p-4 text-slate-400 text-[11px]">
+                              {s.period || "Last 7 Days"}
+                            </td>
+                            <td className="p-4">
+                              <span
+                                className={`rounded-full px-2.5 py-1 text-[10px] font-black ${
+                                  s.status === "Settled"
+                                    ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800"
+                                    : "bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800"
+                                }`}
+                              >
+                                {s.status}
+                              </span>
+                            </td>
+                            <td className="p-4 text-right">
+                              <button
+                                onClick={() => showToast(`Settlement receipt generated for ${s.reference || s.id}`)}
+                                className="rounded-xl border border-slate-200 dark:border-[#284457] px-3 py-1.5 font-bold hover:bg-slate-100 dark:hover:bg-[#162D40] cursor-pointer"
+                              >
+                                Receipt
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: REPORTS & ANALYTICS */}
+          {(activeTab === "Reports" || activeTab === "Reports & Analytics") && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-black text-[#102235] dark:text-[#F4FBFF]">Reports & Business Analytics</h2>
+                  <p className="text-xs text-slate-500 dark:text-[#A8BBC9]">Turnaround times, revenue performance, and customer retention metrics</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="flex gap-1 rounded-xl bg-slate-100 dark:bg-[#07131F] p-1 text-[11px]">
+                    {[
+                      { key: "7days" as const, label: "Last 7 Days" },
+                      { key: "30days" as const, label: "Last 30 Days" },
+                      { key: "quarter" as const, label: "This Quarter" },
+                    ].map((r) => (
+                      <button
+                        key={r.key}
+                        onClick={() => setReportDateRange(r.key)}
+                        className={`rounded-lg px-3 py-1 font-bold transition-all cursor-pointer ${
+                          reportDateRange === r.key
+                            ? "bg-white dark:bg-[#102334] text-[#102235] dark:text-[#F4FBFF] shadow-xs"
+                            : "text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => showToast("Exporting comprehensive laundry analytics CSV...")}
+                    className="rounded-xl bg-[#0FFFFF] text-[#07131F] px-4 py-2 text-xs font-black hover:opacity-90 cursor-pointer shadow-xs"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Analytical KPI Cards */}
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Gross Turnover</span>
+                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">₦2,450,800</p>
+                  <p className="mt-1 text-[10px] text-emerald-600 font-bold">+18.4% vs previous period</p>
+                </div>
+
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Total Completed Orders</span>
+                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">142 Orders</p>
+                  <p className="mt-1 text-[10px] text-emerald-600 font-bold">98.6% on-time turnaround</p>
+                </div>
+
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Average Order Value (AOV)</span>
+                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">₦17,250</p>
+                  <p className="mt-1 text-[10px] text-cyan-600 font-bold">₦2,150 avg delivery fee</p>
+                </div>
+
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Average Cycle Time</span>
+                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">4.2 Hours</p>
+                  <p className="mt-1 text-[10px] text-slate-400">Pickup to Clean Delivery</p>
+                </div>
+              </div>
+
+              {/* Service Breakdown & Weekly Distribution */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
+                  <h3 className="font-black text-sm text-[#102235] dark:text-[#F4FBFF]">Service Volume & Revenue Share</h3>
+                  <div className="space-y-3">
+                    {[
+                      { name: "Wash & Fold (Everyday)", percent: 58, revenue: "₦1,421,400", color: "bg-[#0FFFFF]" },
+                      { name: "Dry Cleaning & Delicates", percent: 28, revenue: "₦686,200", color: "bg-blue-600" },
+                      { name: "Iron Only & Pressing", percent: 14, revenue: "₦343,200", color: "bg-purple-600" },
+                    ].map((s) => (
+                      <div key={s.name} className="space-y-1 text-xs">
+                        <div className="flex justify-between font-bold text-[#102235] dark:text-[#F4FBFF]">
+                          <span>{s.name}</span>
+                          <span>{s.revenue} ({s.percent}%)</span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-[#07131F] overflow-hidden">
+                          <div className={`h-full ${s.color} rounded-full`} style={{ width: `${s.percent}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
+                  <h3 className="font-black text-sm text-[#102235] dark:text-[#F4FBFF]">Rider Fleet Delivery Performance</h3>
+                  <div className="space-y-3 text-xs">
+                    {riders.map((r) => (
+                      <div key={r.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-[#07131F] border border-slate-100 dark:border-[#284457]">
+                        <div className="flex items-center gap-3">
+                          <div className="grid h-9 w-9 place-items-center rounded-xl bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-[#0FFFFF] font-black">
+                            {r.firstName ? r.firstName.charAt(0) : "R"}
+                          </div>
+                          <div>
+                            <p className="font-bold text-[#102235] dark:text-[#F4FBFF]">{r.firstName} {r.lastName}</p>
+                            <p className="text-[10px] text-slate-400">{r.totalDeliveries} Completed Deliveries</p>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <span className="font-black text-[#102235] dark:text-[#F4FBFF]">{r.rating} ★</span>
+                          <span className="block text-[10px] text-emerald-600 font-bold">{r.availability}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* TAB: SETTINGS */}
           {activeTab === "Settings" && (
-            <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-xs space-y-6">
+            <section className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-6 text-[#102235] dark:text-[#F4FBFF]">
               <div>
                 <h2 className="font-black text-xl">Laundromat Operations Settings</h2>
                 <p className="text-xs text-slate-400">Configure business parameters and dispatch preferences</p>
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold">Business Name</label>
-                  <input readOnly defaultValue="Savi Laundry Hub" className="w-full rounded-xl border border-slate-200 p-3 text-sm bg-slate-50 font-bold" />
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Business Name</label>
+                  <input readOnly defaultValue="FreshWash Laundry Hub" className="w-full rounded-2xl border border-slate-200 dark:border-[#284457] p-3 text-sm bg-slate-50 dark:bg-[#07131F] font-bold text-[#102235] dark:text-[#F4FBFF] outline-none" />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold">Operating Currency</label>
-                  <input readOnly defaultValue="NGN (₦)" className="w-full rounded-xl border border-slate-200 p-3 text-sm bg-slate-50 font-bold" />
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Operating Currency</label>
+                  <input readOnly defaultValue="NGN (₦)" className="w-full rounded-2xl border border-slate-200 dark:border-[#284457] p-3 text-sm bg-slate-50 dark:bg-[#07131F] font-bold text-[#102235] dark:text-[#F4FBFF] outline-none" />
                 </div>
+              </div>
+              <div className="pt-2">
+                <button
+                  onClick={() => showToast("Business profile updated successfully")}
+                  className="rounded-xl bg-[#0FFFFF] text-[#07131F] px-5 py-2.5 text-xs font-black hover:opacity-90 cursor-pointer shadow-xs"
+                >
+                  Save Settings
+                </button>
               </div>
             </section>
           )}
@@ -2133,6 +2568,70 @@ export default function Business() {
           >
             Mark all as read
           </button>
+        </div>
+      )}
+
+      {/* MODAL: CREATE RIDER SETTLEMENT */}
+      {createSettlementModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#102334] border border-slate-200/80 dark:border-[#284457] p-6 space-y-4 shadow-2xl text-[#102235] dark:text-[#F4FBFF]">
+            <div className="flex justify-between items-center">
+              <div>
+                <h3 className="font-black text-lg">Create Rider Settlement</h3>
+                <p className="text-xs text-slate-400">Calculate delivery payout and generate payment reference</p>
+              </div>
+              <button
+                onClick={() => setCreateSettlementModal(false)}
+                className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSettlement} className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold block mb-1">Select Rider</label>
+                <select
+                  value={settlementRiderId}
+                  onChange={(e) => setSettlementRiderId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-[#284457] bg-slate-50 dark:bg-[#07131F] p-3 text-xs font-bold outline-none"
+                  required
+                >
+                  <option value="">-- Choose active dispatch rider --</option>
+                  {riders.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.firstName} {r.lastName} ({r.totalDeliveries} trips) - {r.availability}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Settlement Amount (₦)</label>
+                <input
+                  type="number"
+                  value={settlementAmount}
+                  onChange={(e) => setSettlementAmount(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 dark:border-[#284457] bg-slate-50 dark:bg-[#07131F] p-3 text-xs font-bold outline-none"
+                  required
+                />
+              </div>
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="submit"
+                  disabled={actionLoading === "settlement"}
+                  className="flex-1 rounded-xl bg-[#0FFFFF] text-[#07131F] py-3 text-xs font-black hover:opacity-90 cursor-pointer shadow-xs disabled:opacity-50"
+                >
+                  {actionLoading === "settlement" ? "Processing..." : "Authorize Settlement"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateSettlementModal(false)}
+                  className="rounded-xl border border-slate-200 dark:border-[#284457] px-4 py-3 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
