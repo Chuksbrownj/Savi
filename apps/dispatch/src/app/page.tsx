@@ -67,7 +67,7 @@ export default function Dispatch() {
         setCompletedJobs(data.jobs.filter((j) => j.status === "Completed"));
       }
     } catch (err) {
-      console.error("Failed to load rider jobs:", err);
+      console.warn("Using local dispatch roster fallback:", (err as Error).message);
     } finally {
       setLoading(false);
     }

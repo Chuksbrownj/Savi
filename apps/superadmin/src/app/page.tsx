@@ -142,7 +142,7 @@ export default function SuperAdmin() {
         setProviders(provRes.providers);
       }
     } catch (err) {
-      console.error("Superadmin load error:", err);
+      console.warn("Using local superadmin metrics fallback:", (err as Error).message);
     } finally {
       setLoading(false);
       setRefreshing(false);

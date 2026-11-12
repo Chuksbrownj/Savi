@@ -8,16 +8,16 @@ async function loginAsOwner(): Promise<string | null> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ identifier: "owner@savi.app", password: "password123" }),
-    });
-    if (loginRes.ok) {
+    }).catch(() => null);
+    if (loginRes && loginRes.ok) {
       const loginData = await loginRes.json();
       if (typeof window !== "undefined") {
         localStorage.setItem("savi_business_token", loginData.accessToken);
       }
       return loginData.accessToken;
     }
-  } catch (e) {
-    console.error("Auto login error:", e);
+  } catch {
+    // Silent fallback to avoid triggering Next dev overlay when backend is offline
   }
   return null;
 }
@@ -28,15 +28,20 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     token = await loginAsOwner();
   }
 
-  let res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init.headers || {}),
-    },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers || {}),
+      },
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error(`API unreachable at ${path}`);
+  }
 
   // If unauthorized, re-authenticate once and retry
   if (res.status === 401 || res.status === 403) {
@@ -45,15 +50,19 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     token = await loginAsOwner();
     if (token) {
-      res = await fetch(`${API_URL}${path}`, {
-        ...init,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-          ...(init.headers || {}),
-        },
-        cache: "no-store",
-      });
+      try {
+        res = await fetch(`${API_URL}${path}`, {
+          ...init,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+            ...(init.headers || {}),
+          },
+          cache: "no-store",
+        });
+      } catch {
+        throw new Error(`API unreachable at ${path}`);
+      }
     }
   }
 

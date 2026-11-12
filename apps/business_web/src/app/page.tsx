@@ -313,7 +313,7 @@ export default function Business() {
         setBranches(branchRes.branches);
       }
     } catch (err) {
-      console.error("Failed to fetch dashboard data:", err);
+      console.warn("Using offline dashboard fallback:", (err as Error).message);
     } finally {
       setLoading(false);
     }

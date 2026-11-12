@@ -572,7 +572,7 @@ export default function CustomerApp() {
         return;
       }
     } catch (err) {
-      console.error("Order error, falling back to local:", err);
+      console.warn("Order API unavailable, saving order locally:", (err as Error).message);
     }
 
     const totalPrice = selectedSvc.price * itemQuantity;
