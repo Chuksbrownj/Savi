@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   BarChart3,
   Bell,
@@ -13,36 +14,57 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   CircleDollarSign,
   Clock,
+  Command,
   CreditCard,
   Eye,
+  EyeOff,
+  FileText,
   Filter,
   HelpCircle,
+  Inbox,
   Layers,
   LayoutDashboard,
   MapPin,
   Menu,
+  MoreHorizontal,
+  Package,
   PackageCheck,
   Pencil,
   Phone,
   Plus,
   RefreshCw,
+  RotateCw,
   Search,
   Settings,
+  Shield,
   Shirt,
+  ShoppingBag,
   ShoppingCart,
+  SlidersHorizontal,
   Star,
   TrendingUp,
   Truck,
   User,
+  UserCheck,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { ThemeToggle } from "../components/theme-toggle";
-import { WashingMachineIllustration, OrdersDonutChart } from "../components/laundry-illustrations";
+import {
+  WashingMachineIllustration,
+  OrdersDonutChart,
+  TotalCustomersDonutChart,
+  RevenueTrendChart,
+  SparklineWave,
+} from "../components/laundry-illustrations";
 
 interface DashboardMetrics {
   orders: number;
@@ -127,6 +149,17 @@ interface Branch {
   };
 }
 
+export interface SupplyItem {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  maxCapacity: number;
+  lowStockThreshold: number;
+  isLow: boolean;
+  category: string;
+}
+
 const nav = [
   ["Dashboard", LayoutDashboard],
   ["Orders", PackageCheck],
@@ -135,12 +168,49 @@ const nav = [
   ["Customers", Users],
   ["Dispatch", Truck],
   ["Payments", CreditCard],
+  ["Inventory", Package],
   ["Reports", BarChart3],
   ["Settings", Settings],
 ] as const;
 
+const businessNav = [
+  ["Branches", Building2],
+  ["Staff", Users],
+  ["Company Settings", Shield],
+] as const;
+
 export default function Business() {
   const [activeTab, setActiveTab] = useState<string>("Dashboard");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [showBalance, setShowBalance] = useState(true);
+  const [showUnpaid, setShowUnpaid] = useState(true);
+  const [revenueTrendMetric, setRevenueTrendMetric] = useState<"revenue" | "orders">("revenue");
+  const [dateRangeFilter, setDateRangeFilter] = useState("Nov 5, 2026 - Nov 12, 2026");
+  const [branchFilter, setBranchFilter] = useState("Main Branch");
+  const [dashboardOrderStatusFilter, setDashboardOrderStatusFilter] = useState("All Statuses");
+  const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
+  const [ordersCarouselPage, setOrdersCarouselPage] = useState(0);
+
+  const [supplies, setSupplies] = useState<SupplyItem[]>([
+    { id: "sup-1", name: "Softener", quantity: 2, unit: "pcs left", maxCapacity: 20, lowStockThreshold: 5, isLow: true, category: "Chemicals" },
+    { id: "sup-2", name: "Detergent", quantity: 7, unit: "pcs left", maxCapacity: 25, lowStockThreshold: 10, isLow: true, category: "Chemicals" },
+    { id: "sup-3", name: "Plastic wrap", quantity: 24, unit: "m left", maxCapacity: 100, lowStockThreshold: 30, isLow: true, category: "Packaging" },
+    { id: "sup-4", name: "Plastic bag", quantity: 34, unit: "pcs left", maxCapacity: 50, lowStockThreshold: 15, isLow: false, category: "Packaging" },
+    { id: "sup-5", name: "Perfume", quantity: 19, unit: "ml left", maxCapacity: 30, lowStockThreshold: 10, isLow: false, category: "Finishing" },
+  ]);
+
+  const [updateSupplyModal, setUpdateSupplyModal] = useState(false);
+  const [selectedSupplyForEdit, setSelectedSupplyForEdit] = useState<SupplyItem | null>(null);
+  const [editSupplyQty, setEditSupplyQty] = useState(10);
+  const [createOrderModalOpen, setCreateOrderModalOpen] = useState(false);
+  const [newOrderForm, setNewOrderForm] = useState({
+    customerName: "",
+    customerPhone: "",
+    serviceName: "Wash & Fold (12kg)",
+    amount: 6800,
+    deliveryMode: "Standard",
+  });
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [riders, setRiders] = useState<Rider[]>([]);
   const [services, setServices] = useState<Service[]>([]);
@@ -324,6 +394,86 @@ export default function Business() {
     const interval = setInterval(fetchData, 3000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const handleResetFilters = () => {
+    setDateRangeFilter("Nov 5, 2026 - Nov 12, 2026");
+    setBranchFilter("Main Branch");
+    setDashboardOrderStatusFilter("All Statuses");
+    setSearchQuery("");
+    showToast("Dashboard filters reset to defaults");
+  };
+
+  const handleUpdateSupplySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSupplyForEdit) return;
+    setSupplies((prev) =>
+      prev.map((s) =>
+        s.id === selectedSupplyForEdit.id
+          ? {
+              ...s,
+              quantity: editSupplyQty,
+              isLow: editSupplyQty <= s.lowStockThreshold,
+            }
+          : s
+      )
+    );
+    showToast(`Updated stock level for ${selectedSupplyForEdit.name} to ${editSupplyQty}`);
+    setUpdateSupplyModal(false);
+    setSelectedSupplyForEdit(null);
+  };
+
+  const handleCreateNewOrderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newOrderForm.customerName.trim()) {
+      alert("Please provide customer name");
+      return;
+    }
+    const newOrderId = `#SV-${Math.floor(10000 + Math.random() * 90000)}`;
+    const syntheticOrder: Order = {
+      id: "ord-" + Date.now(),
+      orderNumber: newOrderId,
+      status: "LaundryReceived",
+      paymentStatus: "Paid",
+      paymentMethod: "Card",
+      deliveryMode: newOrderForm.deliveryMode,
+      subtotal: String(newOrderForm.amount),
+      deliveryFee: "1000",
+      total: String(newOrderForm.amount),
+      currency: "NGN",
+      scheduledPickupAt: new Date().toISOString(),
+      scheduledDeliveryAt: new Date(Date.now() + 86400000 * 2).toISOString(),
+      createdAt: new Date().toISOString(),
+      customer: {
+        user: {
+          id: "usr-" + Date.now(),
+          fullName: newOrderForm.customerName,
+          email: "customer@savi.app",
+          phone: newOrderForm.customerPhone || "08012345678",
+        },
+      },
+    };
+    setOrders((prev) => [syntheticOrder, ...prev]);
+    showToast(`Order ${newOrderId} created successfully!`);
+    setCreateOrderModalOpen(false);
+    setNewOrderForm({
+      customerName: "",
+      customerPhone: "",
+      serviceName: "Wash & Fold (12kg)",
+      amount: 6800,
+      deliveryMode: "Standard",
+    });
+  };
 
   // Action: Confirm Payment -> AwaitingPickupAssignment
   const handleConfirmPayment = async (orderId: string) => {
@@ -552,28 +702,140 @@ export default function Business() {
   const inProgressCount = orders.filter((o) => !["AwaitingPayment", "AwaitingPickupAssignment", "Completed", "Cancelled"].includes(o.status)).length;
   const completedCount = orders.filter((o) => o.status === "Completed" || o.status === "Delivered").length;
 
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
   return (
-    <div className="min-h-screen bg-[#f6f9fb] dark:bg-[#070d18] text-[#071827] dark:text-slate-100 lg:flex">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#080F1D] text-[#0F172A] dark:text-[#F8FAFC] lg:flex overflow-x-hidden">
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 rounded-2xl bg-[#071827] text-white px-5 py-3 text-xs font-bold shadow-2xl flex items-center gap-2 border border-cyan-400">
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 rounded-2xl bg-[#071827] text-white px-5 py-3 text-xs font-bold shadow-2xl flex items-center gap-2 border border-[#0FFFFF]">
           <Check size={16} className="text-[#0FFFFF]" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-slate-100 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 lg:flex lg:flex-col lg:justify-between">
+      {/* Mobile Sidebar Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs" onClick={() => setMobileNavOpen(false)} />
+          <aside className="relative z-10 w-64 max-w-[80vw] bg-white dark:bg-[#0B1422] border-r border-[#E2E8F0] dark:border-[#243247] p-5 flex flex-col justify-between h-full overflow-y-auto">
+            <div>
+              <div className="mb-6 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#0FFFFF] text-[#07131F] font-black text-xl shadow-md shadow-cyan-400/25">
+                    S
+                  </div>
+                  <div>
+                    <p className="text-lg font-black text-[#0F172A] dark:text-[#F8FAFC] tracking-tight">Savi</p>
+                    <p className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8] -mt-0.5">Laundry Platform</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setMobileNavOpen(false)}
+                  className="p-1.5 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#111C2D]"
+                  aria-label="Close navigation"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <nav className="space-y-1">
+                {nav.map(([n, Icon]) => {
+                  const isActive =
+                    activeTab === n ||
+                    (n === "Services" && activeTab === "Services & Pricing") ||
+                    (n === "Dispatch" && activeTab === "Dispatch Riders") ||
+                    (n === "Reports" && activeTab === "Reports & Analytics") ||
+                    (n === "Payments" && activeTab === "Payments & Settlements");
+                  return (
+                    <button
+                      key={n}
+                      onClick={() => {
+                        if (n === "Services") setActiveTab("Services & Pricing");
+                        else if (n === "Dispatch") setActiveTab("Dispatch Riders");
+                        else if (n === "Reports") setActiveTab("Reports & Analytics");
+                        else if (n === "Payments") setActiveTab("Payments & Settlements");
+                        else setActiveTab(n);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold transition-all cursor-pointer ${
+                        isActive
+                          ? "bg-[#0FFFFF] text-[#07131F] shadow-sm font-black"
+                          : "text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#111C2D] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <Icon size={18} />
+                        <span>{n}</span>
+                      </div>
+                      {n === "Orders" && (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${isActive ? "bg-[#07131F] text-[#0FFFFF]" : "bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-[#0FFFFF]"}`}>
+                          {orders.length || 12}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+              <div className="mt-5 pt-4 border-t border-[#E2E8F0] dark:border-[#243247]">
+                <p className="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">Business</p>
+                <div className="space-y-1">
+                  {businessNav.map(([n, Icon]) => {
+                    const targetTab = n === "Staff" ? "Staff Management" : n === "Company Settings" ? "Settings" : n;
+                    const isActive = activeTab === targetTab;
+                    return (
+                      <button
+                        key={n}
+                        onClick={() => {
+                          setActiveTab(targetTab);
+                          setMobileNavOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
+                          isActive
+                            ? "bg-[#0FFFFF] text-[#07131F] font-black"
+                            : "text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#111C2D]"
+                        }`}
+                      >
+                        <Icon size={16} />
+                        <span>{n}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden shrink-0 border-r border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#0B1422] p-4 lg:flex lg:flex-col lg:justify-between transition-all duration-200 ${
+          sidebarCollapsed ? "w-20" : "w-64"
+        }`}
+      >
         <div>
           {/* Brand Header */}
-          <div className="mb-6 flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0FFFFF] text-[#07131F] font-black text-2xl shadow-md shadow-cyan-400/25">
-              S
+          <div className={`mb-6 flex items-center ${sidebarCollapsed ? "justify-center" : "justify-between"}`}>
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0FFFFF] text-[#07131F] font-black text-xl shadow-md shadow-cyan-400/25">
+                S
+              </div>
+              {!sidebarCollapsed && (
+                <div>
+                  <p className="text-xl font-black text-[#0F172A] dark:text-[#F8FAFC] tracking-tight">Savi</p>
+                  <p className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8] -mt-0.5">Laundry Platform</p>
+                </div>
+              )}
             </div>
-            <div>
-              <p className="text-xl font-black text-[#102235] dark:text-[#F4FBFF] tracking-tight">Savi</p>
-              <p className="text-[11px] font-semibold text-slate-400 dark:text-[#A8BBC9] -mt-0.5">Laundry Platform</p>
-            </div>
+            {!sidebarCollapsed && (
+              <button
+                onClick={() => setSidebarCollapsed(true)}
+                title="Collapse sidebar"
+                className="p-1.5 rounded-full border border-[#E2E8F0] dark:border-[#243247] text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC] hover:bg-slate-50 dark:hover:bg-[#111C2D] transition-colors cursor-pointer"
+              >
+                <ChevronLeft size={14} />
+              </button>
+            )}
           </div>
 
           <nav className="space-y-1">
@@ -587,30 +849,25 @@ export default function Business() {
               return (
                 <button
                   key={n}
+                  title={sidebarCollapsed ? n : undefined}
                   onClick={() => {
-                    if (n === "Services") {
-                      setActiveTab("Services & Pricing");
-                    } else if (n === "Dispatch") {
-                      setActiveTab("Dispatch Riders");
-                    } else if (n === "Reports") {
-                      setActiveTab("Reports & Analytics");
-                    } else if (n === "Payments") {
-                      setActiveTab("Payments & Settlements");
-                    } else {
-                      setActiveTab(n);
-                    }
+                    if (n === "Services") setActiveTab("Services & Pricing");
+                    else if (n === "Dispatch") setActiveTab("Dispatch Riders");
+                    else if (n === "Reports") setActiveTab("Reports & Analytics");
+                    else if (n === "Payments") setActiveTab("Payments & Settlements");
+                    else setActiveTab(n);
                   }}
-                  className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-bold transition-all cursor-pointer ${
+                  className={`flex w-full items-center ${sidebarCollapsed ? "justify-center px-2" : "justify-between px-3.5"} rounded-xl py-2.5 text-sm font-bold transition-all cursor-pointer ${
                     isActive
                       ? "bg-[#0FFFFF] text-[#07131F] shadow-sm font-black"
-                      : "text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-100 dark:hover:bg-[#162D40] hover:text-[#102235] dark:hover:text-[#F4FBFF]"
+                      : "text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#111C2D] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]"
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <Icon size={18} />
-                    <span>{n}</span>
+                    {!sidebarCollapsed && <span>{n}</span>}
                   </div>
-                  {n === "Orders" && (
+                  {!sidebarCollapsed && n === "Orders" && (
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
                         isActive
@@ -625,69 +882,137 @@ export default function Business() {
               );
             })}
           </nav>
+
+          {/* Business Section */}
+          {!sidebarCollapsed && (
+            <div className="mt-5 pt-4 border-t border-[#E2E8F0] dark:border-[#243247]">
+              <p className="px-3 mb-2 text-[11px] font-bold text-[#64748B] dark:text-[#94A3B8]">Business</p>
+              <div className="space-y-1">
+                {businessNav.map(([n, Icon]) => {
+                  const targetTab = n === "Staff" ? "Staff Management" : n === "Company Settings" ? "Settings" : n;
+                  const isActive = activeTab === targetTab;
+                  return (
+                    <button
+                      key={n}
+                      onClick={() => setActiveTab(targetTab)}
+                      className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
+                        isActive
+                          ? "bg-[#0FFFFF] text-[#07131F] font-black"
+                          : "text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#111C2D] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]"
+                      }`}
+                    >
+                      <Icon size={16} />
+                      <span>{n}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Growth Promo Card in Sidebar */}
-        <button
-          onClick={() => setActiveTab("Reports & Analytics")}
-          className="mt-8 w-full text-left rounded-2xl bg-gradient-to-br from-[#E0FAFB] to-white dark:from-[#162D40] dark:to-[#102334] border border-cyan-200/60 dark:border-[#284457] p-4 shadow-2xs relative overflow-hidden cursor-pointer hover:border-cyan-400 transition-colors"
-        >
-          <p className="text-xs font-black text-[#102235] dark:text-[#F4FBFF] leading-snug max-w-[130px]">
-            Grow Your Laundry Business with Savi
-          </p>
-          <div className="mt-3 flex items-center justify-between">
-            <div className="w-16 h-10 relative">
-              <svg viewBox="0 0 80 50" fill="none" className="w-full h-full drop-shadow-xs">
-                <rect x="10" y="15" width="60" height="30" rx="6" fill="#FFFFFF" className="dark:fill-[#1E293B]" stroke="#94A3B8" strokeWidth="1.5" />
-                <rect x="15" y="8" width="50" height="12" rx="4" fill="#C084FC" />
-                <rect x="18" y="2" width="44" height="10" rx="3" fill="#38BDF8" />
-                <path d="M5 25 C0 20 0 10 10 5 C15 15 10 25 5 25 Z" fill="#10B981" opacity="0.8" />
-              </svg>
+        <div className="mt-6 space-y-3">
+          {/* Growth Promo Card in Sidebar */}
+          {!sidebarCollapsed && (
+            <div className="w-full rounded-2xl bg-gradient-to-br from-[#ECFEFF] to-white dark:from-[#111C2D] dark:to-[#0B1422] border border-[#E2E8F0] dark:border-[#243247] p-4 shadow-2xs relative overflow-hidden">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-black text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
+                    Upgrade to Savi Pro
+                  </p>
+                  <p className="text-[10px] font-medium text-[#64748B] dark:text-[#94A3B8] mt-1 leading-relaxed">
+                    Unlock advanced reports, multi-branch and more.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setActiveTab("Reports & Analytics")}
+                className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0FFFFF] text-[#07131F] px-3 py-2 text-xs font-black shadow-xs hover:brightness-105 transition-all cursor-pointer"
+              >
+                <span>Upgrade Plan</span>
+                <ArrowRight size={13} />
+              </button>
             </div>
-            <div className="w-7 h-7 rounded-full bg-cyan-400/20 dark:bg-[#0FFFFF]/20 flex items-center justify-center text-cyan-700 dark:text-[#0FFFFF]">
-              <ChevronRight size={14} />
-            </div>
+          )}
+
+          {/* Footer Links */}
+          <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#243247] space-y-1">
+            <button
+              onClick={() => setShowHelpModal(true)}
+              title="Help & Support"
+              className={`flex w-full items-center ${sidebarCollapsed ? "justify-center" : "gap-3 px-3"} py-2 rounded-xl text-xs font-bold text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#111C2D] transition-colors cursor-pointer`}
+            >
+              <HelpCircle size={16} />
+              {!sidebarCollapsed && <span>Help & Support</span>}
+            </button>
+            <button
+              onClick={() => setSidebarCollapsed((prev) => !prev)}
+              title={sidebarCollapsed ? "Expand" : "Collapse"}
+              className={`flex w-full items-center ${sidebarCollapsed ? "justify-center" : "gap-3 px-3"} py-2 rounded-xl text-xs font-bold text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-100 dark:hover:bg-[#111C2D] transition-colors cursor-pointer`}
+            >
+              {sidebarCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+              {!sidebarCollapsed && <span>Collapse</span>}
+            </button>
           </div>
-        </button>
+        </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-5 lg:p-8 overflow-y-auto bg-[#F4F9FC] dark:bg-[#07131F]">
-        <div className="mx-auto max-w-6xl space-y-6">
+      <main className="flex-1 p-4 sm:p-5 lg:p-7 overflow-y-auto bg-[#F8FAFC] dark:bg-[#080F1D]">
+        <div className="mx-auto max-w-7xl space-y-5">
           {/* Header */}
-          <header className="flex flex-wrap items-center justify-between gap-4 pb-2">
-            {/* Search Bar */}
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-[#A8BBC9]" size={16} />
-              <input
-                type="text"
-                placeholder="Search orders, customers, services..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] pl-10 pr-4 py-2.5 text-xs font-medium text-[#102235] dark:text-[#F4FBFF] placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-2xs focus:outline-hidden focus:border-cyan-400 transition-colors"
-              />
+          <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
+            <div className="flex items-center gap-3 flex-1 max-w-lg">
+              <button
+                onClick={() => setMobileNavOpen(true)}
+                className="lg:hidden p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] text-[#0F172A] dark:text-[#F8FAFC]"
+                aria-label="Open menu"
+              >
+                <Menu size={18} />
+              </button>
+
+              {/* Global Search Bar */}
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B] dark:text-[#94A3B8]" size={16} />
+                <input
+                  type="text"
+                  placeholder="Search orders, customers, services, inventory..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] pl-10 pr-16 py-2.5 text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] shadow-2xs focus:outline-hidden focus:border-[#0FFFFF] transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSearchPaletteOpen(true)}
+                  className="hidden sm:flex items-center gap-1 absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg border border-[#E2E8F0] dark:border-[#243247] bg-[#F8FAFC] dark:bg-[#0B1422] px-2 py-0.5 text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8] hover:border-[#0FFFFF] cursor-pointer"
+                >
+                  Ctrl + K
+                </button>
+              </div>
             </div>
 
             {/* Action Icons & Profile */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <ThemeToggle />
-              
+
               <button
                 onClick={() => {
                   fetchData();
                   setShowNotificationsDrawer(!showNotificationsDrawer);
                 }}
                 title="Notifications"
-                className="relative p-2.5 rounded-xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-50 dark:hover:bg-[#162D40] transition-colors cursor-pointer"
+                className="relative p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-50 dark:hover:bg-[#16253A] transition-colors cursor-pointer"
               >
                 <Bell size={16} />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#102334]" />
+                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[9px] font-black text-white ring-2 ring-white dark:ring-[#080F1D]">
+                  1
+                </span>
               </button>
 
               <button
                 onClick={() => setShowHelpModal(true)}
                 title="Help & Operations Guide"
-                className="p-2.5 rounded-xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] text-slate-600 dark:text-[#A8BBC9] hover:bg-slate-50 dark:hover:bg-[#162D40] transition-colors cursor-pointer"
+                className="p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-50 dark:hover:bg-[#16253A] transition-colors cursor-pointer"
               >
                 <HelpCircle size={16} />
               </button>
@@ -696,23 +1021,23 @@ export default function Business() {
               <div className="relative">
                 <button
                   onClick={() => setShowProfileDropdown(!showProfileDropdown)}
-                  className="flex items-center gap-3 pl-2 border-l border-slate-200/80 dark:border-[#284457] cursor-pointer hover:opacity-90 transition-opacity"
+                  className="flex items-center gap-2.5 pl-2.5 border-l border-[#E2E8F0] dark:border-[#243247] cursor-pointer hover:opacity-90 transition-opacity"
                 >
-                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white font-bold text-xs ring-2 ring-white dark:ring-[#102334] shadow-xs">
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#0284C7] to-[#0FFFFF] flex items-center justify-center text-[#07131F] font-black text-xs ring-2 ring-white dark:ring-[#111C2D] shadow-xs">
                     FW
                   </div>
                   <div className="hidden sm:block text-left">
-                    <p className="text-xs font-bold text-[#102235] dark:text-[#F4FBFF] leading-tight">FreshWash Laundry</p>
-                    <p className="text-[10px] font-semibold text-slate-400 dark:text-[#A8BBC9]">{selectedBranchName}</p>
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">FreshWash Laundry</p>
+                    <p className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8]">Business Operator</p>
                   </div>
-                  <ChevronDown size={14} className="text-slate-400 dark:text-[#A8BBC9]" />
+                  <ChevronDown size={14} className="text-[#64748B] dark:text-[#94A3B8]" />
                 </button>
 
                 {showProfileDropdown && (
-                  <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-3 shadow-2xl space-y-2 text-xs">
-                    <div className="p-2 rounded-xl bg-slate-50 dark:bg-[#07131F]">
-                      <p className="font-extrabold text-[#102235] dark:text-[#F4FBFF]">FreshWash Laundry Hub</p>
-                      <p className="text-[10px] text-slate-400">ID: BIZ-LAG-00412 • Lekki Phase 1</p>
+                  <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-3 shadow-2xl space-y-2 text-xs">
+                    <div className="p-2 rounded-xl bg-[#F8FAFC] dark:bg-[#080F1D]">
+                      <p className="font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">FreshWash Laundry Hub</p>
+                      <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">ID: BIZ-LAG-00412 • {selectedBranchName}</p>
                     </div>
                     <div className="space-y-1">
                       <button
@@ -720,27 +1045,27 @@ export default function Business() {
                           setActiveTab("Branches");
                           setShowProfileDropdown(false);
                         }}
-                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#162D40] font-bold text-[#102235] dark:text-[#F4FBFF] cursor-pointer"
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#16253A] font-bold text-[#0F172A] dark:text-[#F8FAFC] cursor-pointer"
                       >
-                        🏢 Manage Branches ({branches.length || 1})
+                        Manage Branches ({branches.length || 1})
                       </button>
                       <button
                         onClick={() => {
                           setActiveTab("Staff Management");
                           setShowProfileDropdown(false);
                         }}
-                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#162D40] font-bold text-[#102235] dark:text-[#F4FBFF] cursor-pointer"
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#16253A] font-bold text-[#0F172A] dark:text-[#F8FAFC] cursor-pointer"
                       >
-                        👥 Staff Roster & Roles
+                        Staff Roster & Roles
                       </button>
                       <button
                         onClick={() => {
-                          showToast("Session refreshed. Role: Business Owner");
+                          showToast("Session refreshed. Role: Business Operator");
                           setShowProfileDropdown(false);
                         }}
-                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#162D40] text-cyan-600 dark:text-[#0FFFFF] font-bold cursor-pointer"
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#16253A] text-cyan-600 dark:text-[#0FFFFF] font-bold cursor-pointer"
                       >
-                        🔄 Refresh Operator State
+                        Refresh Operator State
                       </button>
                     </div>
                   </div>
@@ -750,517 +1075,656 @@ export default function Business() {
           </header>
 
           {/* TAB: DASHBOARD */}
-          {activeTab === "Dashboard" && (
-            <div className="space-y-6">
-              {/* Greeting & Date Badge */}
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                <div>
-                  <h1 className="text-2xl lg:text-3xl font-black text-[#102235] dark:text-[#F4FBFF] tracking-tight flex items-center gap-2">
-                    Good {new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, Operator <span>👋</span>
-                  </h1>
-                  <p className="text-xs font-medium text-slate-500 dark:text-[#A8BBC9] mt-0.5">
-                    Here's what's happening at FreshWash Laundry today.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] text-xs font-bold text-[#102235] dark:text-[#F4FBFF] shadow-2xs">
-                  <Calendar size={14} className="text-slate-400 dark:text-[#A8BBC9]" />
-                  <span>Today, {new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
-                </div>
-              </div>
+          {activeTab === "Dashboard" && (() => {
+            const displayOrders = orders.length > 0
+              ? orders.filter((o) => {
+                  if (dashboardOrderStatusFilter === "All Statuses") return true;
+                  if (dashboardOrderStatusFilter === "Pending") return o.status === "Pending" || o.status === "AwaitingPayment";
+                  if (dashboardOrderStatusFilter === "In Laundry") return ["LaundryReceived", "Sorting", "Washing", "Drying", "Ironing", "Packaging"].includes(o.status);
+                  if (dashboardOrderStatusFilter === "Ready") return o.status === "ReadyForDelivery";
+                  if (dashboardOrderStatusFilter === "Out for Delivery") return o.status === "OutForDelivery" || o.status === "DeliveryAssigned";
+                  if (dashboardOrderStatusFilter === "Completed") return o.status === "Completed" || o.status === "Delivered";
+                  return true;
+                })
+              : [];
 
-              {/* 4 Top KPI Cards */}
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                {/* Revenue */}
-                <div className="rounded-2xl border border-slate-100 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs transition-transform hover:-translate-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/40 flex items-center justify-center text-cyan-600 dark:text-[#0FFFFF]">
-                      <ShoppingCart size={18} />
-                    </div>
-                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
-                      ↑ +24%
-                    </span>
+            const carouselCards = displayOrders.length > 0
+              ? displayOrders.slice(ordersCarouselPage * 3, ordersCarouselPage * 3 + 3).map((o) => ({
+                  id: o.orderNumber || "#SV-10458",
+                  date: new Date(o.createdAt || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+                  customer: o.customer?.user?.fullName || "Customer",
+                  service: o.deliveryMode === "Express" ? "Dry Clean (3 pcs)" : "Wash & Fold (12kg)",
+                  amount: `₦${Number(o.total || 0).toLocaleString()}`,
+                  status:
+                    o.status === "Completed" || o.status === "Delivered"
+                      ? "Completed"
+                      : o.status === "ReadyForDelivery"
+                      ? "Ready"
+                      : o.status === "OutForDelivery"
+                      ? "Out for Delivery"
+                      : o.status === "AwaitingPayment" || o.status === "Pending"
+                      ? "Pending"
+                      : "In Laundry",
+                  raw: o as Order | undefined,
+                }))
+              : [
+                  { id: "#SV-10458", date: "Nov 12, 10:24 AM", customer: "Amara Okafor", service: "Wash & Fold (12kg)", amount: "₦6,800", status: "In Laundry", raw: undefined as Order | undefined },
+                  { id: "#SV-10457", date: "Nov 12, 09:42 AM", customer: "Tunde Adebayo", service: "Dry Clean (3 pcs)", amount: "₦4,500", status: "Ready", raw: undefined as Order | undefined },
+                  { id: "#SV-10456", date: "Nov 12, 08:17 AM", customer: "Kelechi Nwosu", service: "Wash & Iron (8kg)", amount: "₦5,200", status: "Out for Delivery", raw: undefined as Order | undefined },
+                ];
+
+            const statusBadgeStyles: Record<string, string> = {
+              "In Laundry": "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
+              "On Progress": "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
+              "Ready": "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+              "Out for Delivery": "bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300",
+              "Pending": "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300",
+              "Completed": "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+            };
+
+            const pendingOrdersCount = orders.length > 0 ? pendingCount : 4;
+            const onProgressOrdersCount = orders.length > 0 ? inProgressCount : 18;
+            const finishedOrdersCount = orders.length > 0 ? completedCount : 106;
+
+            const distPending = orders.length > 0 ? orders.filter((o) => o.status === "Pending" || o.status === "AwaitingPayment").length : 18;
+            const distInLaundry = orders.length > 0 ? orders.filter((o) => ["LaundryReceived", "Sorting", "Washing", "Drying", "Ironing"].includes(o.status)).length : 34;
+            const distReady = orders.length > 0 ? orders.filter((o) => o.status === "ReadyForDelivery" || o.status === "Packaging").length : 26;
+            const distOutForDelivery = orders.length > 0 ? orders.filter((o) => o.status === "OutForDelivery" || o.status === "PickupAssigned" || o.status === "DeliveryAssigned").length : 20;
+            const distCompleted = orders.length > 0 ? orders.filter((o) => o.status === "Completed" || o.status === "Delivered").length : 30;
+            const distTotal = distPending + distInLaundry + distReady + distOutForDelivery + distCompleted || 128;
+
+            return (
+              <div className="space-y-5">
+                {/* Row 1: Page Title & Filter Pills */}
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl font-black text-[#0F172A] dark:text-[#F8FAFC] tracking-tight">
+                      Dashboard
+                    </h1>
+                    <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                      Overview of your laundry operations, orders, revenue and inventory.
+                    </p>
                   </div>
-                  <p className="mt-3 text-2xl font-black tracking-tight text-[#102235] dark:text-[#F4FBFF]">
-                    ₦{(metrics.revenue || 482600).toLocaleString()}
-                  </p>
-                  <p className="text-xs font-medium text-slate-400 dark:text-[#A8BBC9] mt-0.5">Revenue</p>
-                </div>
 
-                {/* Total Orders */}
-                <div className="rounded-2xl border border-slate-100 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs transition-transform hover:-translate-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/40 flex items-center justify-center text-cyan-600 dark:text-[#0FFFFF]">
-                      <Layers size={18} />
+                  {/* Filter Controls */}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] px-3 py-2 text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] shadow-2xs">
+                      <Calendar size={14} className="text-[#64748B] dark:text-[#94A3B8]" />
+                      <select
+                        value={dateRangeFilter}
+                        onChange={(e) => setDateRangeFilter(e.target.value)}
+                        aria-label="Date Range"
+                        className="bg-transparent outline-hidden cursor-pointer pr-1"
+                      >
+                        <option value="Nov 5, 2026 - Nov 12, 2026" className="dark:bg-[#111C2D]">Nov 5, 2026 - Nov 12, 2026</option>
+                        <option value="Last 7 Days" className="dark:bg-[#111C2D]">Last 7 Days</option>
+                        <option value="Last 30 Days" className="dark:bg-[#111C2D]">Last 30 Days</option>
+                      </select>
                     </div>
-                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
-                      ↑ +18%
-                    </span>
-                  </div>
-                  <p className="mt-3 text-2xl font-black tracking-tight text-[#102235] dark:text-[#F4FBFF]">
-                    {orders.length || 128}
-                  </p>
-                  <p className="text-xs font-medium text-slate-400 dark:text-[#A8BBC9] mt-0.5">Total Orders</p>
-                </div>
 
-                {/* Active Pickups */}
-                <div className="rounded-2xl border border-slate-100 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs transition-transform hover:-translate-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/40 flex items-center justify-center text-cyan-600 dark:text-[#0FFFFF]">
-                      <Truck size={18} />
+                    <div className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] px-3 py-2 text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] shadow-2xs">
+                      <Building2 size={14} className="text-[#64748B] dark:text-[#94A3B8]" />
+                      <select
+                        value={branchFilter}
+                        onChange={(e) => setBranchFilter(e.target.value)}
+                        aria-label="Branch"
+                        className="bg-transparent outline-hidden cursor-pointer pr-1"
+                      >
+                        <option value="Main Branch" className="dark:bg-[#111C2D]">Main Branch</option>
+                        <option value="Lekki Hub" className="dark:bg-[#111C2D]">Lekki Hub</option>
+                        {branches.map((b) => (
+                          <option key={b.id} value={b.name} className="dark:bg-[#111C2D]">{b.name}</option>
+                        ))}
+                      </select>
                     </div>
-                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
-                      ↑ +12%
-                    </span>
+
+                    <div className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] px-3 py-2 text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] shadow-2xs">
+                      <Layers size={14} className="text-[#64748B] dark:text-[#94A3B8]" />
+                      <select
+                        value={dashboardOrderStatusFilter}
+                        onChange={(e) => setDashboardOrderStatusFilter(e.target.value)}
+                        aria-label="Order Status"
+                        className="bg-transparent outline-hidden cursor-pointer pr-1"
+                      >
+                        <option value="All Statuses" className="dark:bg-[#111C2D]">All Statuses</option>
+                        <option value="Pending" className="dark:bg-[#111C2D]">Pending</option>
+                        <option value="In Laundry" className="dark:bg-[#111C2D]">In Laundry</option>
+                        <option value="Ready" className="dark:bg-[#111C2D]">Ready</option>
+                        <option value="Out for Delivery" className="dark:bg-[#111C2D]">Out for Delivery</option>
+                        <option value="Completed" className="dark:bg-[#111C2D]">Completed</option>
+                      </select>
+                    </div>
+
+                    <button
+                      onClick={handleResetFilters}
+                      title="Reset Filters"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0FFFFF] dark:bg-[#111C2D] dark:border dark:border-[#243247] text-[#07131F] dark:text-[#F8FAFC] px-3.5 py-2 text-xs font-black hover:brightness-105 dark:hover:border-[#0FFFFF] transition-all cursor-pointer shadow-2xs"
+                    >
+                      <RotateCw size={14} />
+                      <span className="hidden sm:inline">Reset Filters</span>
+                    </button>
                   </div>
-                  <p className="mt-3 text-2xl font-black tracking-tight text-[#102235] dark:text-[#F4FBFF]">
-                    {orders.filter(o => o.status === "AwaitingPickup" || o.status === "PickupAssigned").length || 64}
-                  </p>
-                  <p className="text-xs font-medium text-slate-400 dark:text-[#A8BBC9] mt-0.5">Active Pickups</p>
                 </div>
 
-                {/* Customer Rating */}
-                <div className="rounded-2xl border border-slate-100 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs transition-transform hover:-translate-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 flex items-center justify-center text-amber-500">
-                      <Star size={18} fill="currentColor" />
+                {/* Row 2: 4 Primary KPI Cards */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {/* KPI 1: Total Revenue */}
+                  <div className="relative overflow-hidden rounded-2xl border border-[#E2E8F0] dark:border-[#0FFFFF]/40 bg-gradient-to-br from-white via-white to-cyan-50/40 dark:from-[#0E2A38] dark:via-[#111C2D] dark:to-[#111C2D] p-5 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-[#0FFFFF]/15 flex items-center justify-center text-cyan-700 dark:text-[#0FFFFF]">
+                        <Wallet size={18} />
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-700 dark:text-[#0FFFFF] bg-emerald-50 dark:bg-[#0FFFFF]/15 px-2.5 py-0.5 rounded-full">
+                        ↑ +24%
+                      </span>
+                    </div>
+                    <p className="mt-3 text-2xl font-black tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+                      ₦{(metrics.revenue || 482600).toLocaleString()}
+                    </p>
+                    <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mt-0.5">Total Revenue</p>
+                    <div className="mt-2 -mx-5 -mb-5">
+                      <SparklineWave className="w-full h-9" />
                     </div>
                   </div>
-                  <p className="mt-3 text-2xl font-black tracking-tight text-[#102235] dark:text-[#F4FBFF]">
-                    4.8
-                  </p>
-                  <p className="text-xs font-medium text-slate-400 dark:text-[#A8BBC9] mt-0.5">Customer Rating</p>
-                </div>
-              </div>
 
-              {/* Center Row: Hero Banner & Orders by Status */}
-              <div className="grid gap-6 lg:grid-cols-3">
-                {/* Hero Banner (2 columns on lg) */}
-                <div className="lg:col-span-2 rounded-3xl bg-gradient-to-r from-[#A5F3FC]/80 via-[#BAE6FD]/40 to-white dark:from-[#0C3547] dark:via-[#0E273A] dark:to-[#102334] border border-cyan-200/60 dark:border-[#284457] p-6 lg:p-8 flex flex-col justify-between shadow-xs relative overflow-hidden">
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-6 relative z-10">
-                    <div className="space-y-3 max-w-sm text-center sm:text-left">
-                      <h2 className="text-2xl sm:text-3xl font-black text-[#102235] dark:text-[#F4FBFF] leading-tight">
-                        Laundry Made Simple, Fast and Reliable.
-                      </h2>
-                      <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Manage orders, pickups, cleaning, delivery and payments — all in one place.
-                      </p>
-                      <div className="pt-2">
-                        <button
-                          onClick={() => {
-                            setActiveTab("Orders");
-                            setStatusFilter("All");
-                          }}
-                          className="inline-flex items-center gap-2 rounded-full bg-cyan-400 dark:bg-[#0FFFFF] text-[#07131F] px-6 py-2.5 text-xs font-black shadow-md shadow-cyan-400/25 hover:brightness-105 active:scale-98 transition-all cursor-pointer"
+                  {/* KPI 2: Total Orders */}
+                  <div className="relative overflow-hidden rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-[#0FFFFF]/10 flex items-center justify-center text-cyan-700 dark:text-[#0FFFFF]">
+                        <ShoppingCart size={18} />
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full">
+                        ↑ +18%
+                      </span>
+                    </div>
+                    <p className="mt-3 text-2xl font-black tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+                      {(orders.length || 128).toLocaleString()}
+                    </p>
+                    <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mt-0.5">Total Orders</p>
+                    <div className="mt-2 -mx-5 -mb-5">
+                      <SparklineWave className="w-full h-9 opacity-80" />
+                    </div>
+                  </div>
+
+                  {/* KPI 3: Active Pickups */}
+                  <div className="relative overflow-hidden rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs">
+                    <div className="flex items-center justify-between">
+                      <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-[#0FFFFF]/10 flex items-center justify-center text-cyan-700 dark:text-[#0FFFFF]">
+                        <Truck size={18} />
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full">
+                        ↑ +12%
+                      </span>
+                    </div>
+                    <p className="mt-3 text-2xl font-black tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+                      {orders.filter((o) => o.status === "AwaitingPickupAssignment" || o.status === "PickupAssigned").length || 64}
+                    </p>
+                    <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mt-0.5">Active Pickups</p>
+                    <div className="mt-2 -mx-5 -mb-5">
+                      <SparklineWave className="w-full h-9 opacity-80" />
+                    </div>
+                  </div>
+
+                  {/* KPI 4: Customer Rating */}
+                  <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between">
+                      <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 flex items-center justify-center text-amber-500">
+                        <Star size={18} fill="currentColor" />
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full">
+                        ↑ +12%
+                      </span>
+                    </div>
+                    <div className="mt-3">
+                      <p className="text-2xl font-black tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">4.8</p>
+                      <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mt-0.5">Customer Rating</p>
+                    </div>
+                    <div className="mt-3 flex items-center gap-1.5">
+                      <div className="flex items-center gap-0.5 text-amber-400">
+                        {[0, 1, 2, 3, 4].map((i) => (
+                          <Star key={i} size={13} fill="currentColor" />
+                        ))}
+                      </div>
+                      <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">(328 reviews)</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 3: Horizontal Orders Carousel & Supply List */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* Horizontal Orders Carousel (8 cols) */}
+                  <div className="lg:col-span-8 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC]">Orders</h3>
+                      <button
+                        onClick={() => setActiveTab("Orders")}
+                        className="text-xs font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>View All</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+
+                    <div className="flex gap-3 overflow-x-auto pb-2">
+                      {/* + New Order Dashed Card */}
+                      <button
+                        onClick={() => setCreateOrderModalOpen(true)}
+                        className="min-w-[130px] shrink-0 rounded-2xl border-2 border-dashed border-[#CBD5E1] dark:border-[#243247] hover:border-[#0FFFFF] bg-[#F8FAFC]/50 dark:bg-[#0B1422]/60 flex flex-col items-center justify-center gap-2 p-4 text-center transition-colors cursor-pointer group"
+                      >
+                        <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-[#111C2D] group-hover:bg-[#0FFFFF] group-hover:text-[#07131F] flex items-center justify-center text-[#0F172A] dark:text-[#F8FAFC] transition-colors">
+                          <Plus size={18} />
+                        </div>
+                        <span className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">New Order</span>
+                      </button>
+
+                      {/* Order Cards */}
+                      {carouselCards.map((card, i) => (
+                        <div
+                          key={card.id + i}
+                          className="min-w-[205px] flex-1 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-[#F8FAFC]/60 dark:bg-[#0B1422]/80 p-3.5 flex flex-col justify-between gap-2.5 hover:border-[#0FFFFF]/60 transition-colors"
                         >
-                          <span>Create New Order</span>
-                          <ArrowRight size={14} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Illustration */}
-                    <div className="w-full max-w-[240px] sm:max-w-[280px]">
-                      <WashingMachineIllustration />
-                    </div>
-                  </div>
-
-                  {/* Carousel Dots */}
-                  <div className="flex items-center justify-center gap-1.5 pt-4">
-                    <span className="w-5 h-1.5 rounded-full bg-cyan-600 dark:bg-[#0FFFFF]" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
-                  </div>
-                </div>
-
-                {/* Orders by Status Donut Chart (1 column on lg) */}
-                <div className="rounded-3xl border border-slate-100 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs flex flex-col justify-between">
-                  <h3 className="text-base font-black text-[#102235] dark:text-[#F4FBFF]">Orders by Status</h3>
-                  
-                  <div className="my-auto py-3 flex flex-col sm:flex-row lg:flex-col items-center justify-center gap-5">
-                    <OrdersDonutChart
-                      totalOrders={orders.length || 128}
-                      pending={orders.filter(o => o.status === "Pending" || o.status === "AwaitingPayment").length || 18}
-                      inLaundry={orders.filter(o => ["Washing", "Drying", "Ironing", "Sorting"].includes(o.status)).length || 34}
-                      ready={orders.filter(o => o.status === "ReadyForDelivery" || o.status === "Packaging").length || 26}
-                      outForDelivery={orders.filter(o => o.status === "OutForDelivery" || o.status === "PickupAssigned").length || 20}
-                      completed={orders.filter(o => o.status === "Completed" || o.status === "Delivered").length || 30}
-                    />
-
-                    {/* Legend List */}
-                    <div className="w-full space-y-2 text-xs font-bold">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
-                          <span className="text-slate-600 dark:text-[#A8BBC9]">Pending</span>
-                        </div>
-                        <span className="text-[#102235] dark:text-[#F4FBFF]">{orders.filter(o => o.status === "Pending" || o.status === "AwaitingPayment").length || 18}</span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#0284C7]" />
-                          <span className="text-slate-600 dark:text-[#A8BBC9]">In Laundry</span>
-                        </div>
-                        <span className="text-[#102235] dark:text-[#F4FBFF]">{orders.filter(o => ["Washing", "Drying", "Ironing", "Sorting"].includes(o.status)).length || 34}</span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#0D9488]" />
-                          <span className="text-slate-600 dark:text-[#A8BBC9]">Ready</span>
-                        </div>
-                        <span className="text-[#102235] dark:text-[#F4FBFF]">{orders.filter(o => o.status === "ReadyForDelivery" || o.status === "Packaging").length || 26}</span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#8B5CF6]" />
-                          <span className="text-slate-600 dark:text-[#A8BBC9]">Out for Delivery</span>
-                        </div>
-                        <span className="text-[#102235] dark:text-[#F4FBFF]">{orders.filter(o => o.status === "OutForDelivery" || o.status === "PickupAssigned").length || 20}</span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" />
-                          <span className="text-slate-600 dark:text-[#A8BBC9]">Completed</span>
-                        </div>
-                        <span className="text-[#102235] dark:text-[#F4FBFF]">{orders.filter(o => o.status === "Completed" || o.status === "Delivered").length || 30}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom Row: Recent Orders Table */}
-              <div className="rounded-3xl border border-slate-100 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-black text-[#102235] dark:text-[#F4FBFF]">Recent Orders</h3>
-                  <button
-                    onClick={() => setActiveTab("Orders")}
-                    className="text-xs font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>View All</span>
-                    <ArrowRight size={13} />
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 dark:border-[#284457] text-slate-400 dark:text-[#A8BBC9] font-bold">
-                        <th className="pb-3 font-bold">Order ID</th>
-                        <th className="pb-3 font-bold">Customer</th>
-                        <th className="pb-3 font-bold">Service</th>
-                        <th className="pb-3 font-bold">Amount</th>
-                        <th className="pb-3 font-bold">Status</th>
-                        <th className="pb-3 font-bold text-right">Created</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-[#284457]/60">
-                      {(orders.length > 0
-                        ? orders.slice(0, 5).map(o => ({
-                            id: o.orderNumber || "#SV-10458",
-                            customer: o.customer?.user?.fullName || "Amara Okafor",
-                            service: o.deliveryMode === "Express" ? "Dry Clean (3 pcs)" : "Wash & Fold (12kg)",
-                            amount: `₦${Number(o.total || 6800).toLocaleString()}`,
-                            status: o.status === "Completed" ? "Completed" : o.status === "ReadyForDelivery" ? "Ready" : o.status === "OutForDelivery" ? "Out for Delivery" : "In Laundry",
-                            created: new Date(o.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                            raw: o,
-                          }))
-                        : [
-                            { id: "#SV-10458", customer: "Amara Okafor", service: "Wash & Fold (12kg)", amount: "₦6,800", status: "In Laundry", created: "Nov 1, 10:24 AM", raw: undefined as Order | undefined },
-                            { id: "#SV-10457", customer: "Tunde Adebayo", service: "Dry Clean (3 pcs)", amount: "₦4,500", status: "Ready", created: "Nov 1, 09:42 AM", raw: undefined as Order | undefined },
-                            { id: "#SV-10456", customer: "Kelechi Nwosu", service: "Wash & Iron (8kg)", amount: "₦5,200", status: "Out for Delivery", created: "Nov 1, 08:17 AM", raw: undefined as Order | undefined },
-                          ]
-                      ).map((row, idx) => {
-                        const statusColors: Record<string, string> = {
-                          "In Laundry": "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
-                          "Ready": "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-                          "Out for Delivery": "bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300",
-                          "Completed": "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-                          "Pending": "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
-                        };
-                        return (
-                          <tr
-                            key={row.id + idx}
-                            onClick={() => (row as any).raw && setSelectedOrder((row as any).raw)}
-                            className="hover:bg-slate-50/80 dark:hover:bg-[#162D40]/60 transition-colors cursor-pointer"
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black font-mono text-[#0F172A] dark:text-[#F8FAFC]">{card.id}</span>
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusBadgeStyles[card.status] || "bg-slate-100 text-slate-700"}`}>
+                              {card.status}
+                            </span>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-medium text-[#64748B] dark:text-[#94A3B8]">{card.date}</p>
+                            <p className="text-sm font-black text-[#0F172A] dark:text-[#F8FAFC] mt-0.5 truncate">{card.customer}</p>
+                          </div>
+                          <div className="flex items-center justify-between text-xs pt-1 border-t border-[#E2E8F0] dark:border-[#243247]">
+                            <span className="text-[#64748B] dark:text-[#94A3B8] truncate max-w-[100px]">{card.service}</span>
+                            <span className="font-black text-[#0F172A] dark:text-[#F8FAFC]">{card.amount}</span>
+                          </div>
+                          <button
+                            onClick={() => {
+                              if (card.raw) setSelectedOrder(card.raw);
+                              else setActiveTab("Orders");
+                            }}
+                            className="w-full text-center text-[11px] font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline cursor-pointer"
                           >
-                            <td className="py-3.5 font-bold font-mono text-[#102235] dark:text-[#F4FBFF]">{row.id}</td>
-                            <td className="py-3.5 font-bold text-[#102235] dark:text-[#F4FBFF]">{row.customer}</td>
-                            <td className="py-3.5 font-medium text-slate-600 dark:text-[#A8BBC9]">{row.service}</td>
-                            <td className="py-3.5 font-black text-[#102235] dark:text-[#F4FBFF]">{row.amount}</td>
-                            <td className="py-3.5">
-                              <span className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${statusColors[row.status] || "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"}`}>
-                                {row.status}
+                            Update
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Carousel Pagination Dots */}
+                    <div className="flex items-center justify-center gap-1.5 pt-2">
+                      {[0, 1, 2].map((dotIdx) => (
+                        <button
+                          key={dotIdx}
+                          onClick={() => setOrdersCarouselPage(dotIdx)}
+                          aria-label={`Orders page ${dotIdx + 1}`}
+                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                            ordersCarouselPage === dotIdx
+                              ? "w-5 bg-[#0FFFFF]"
+                              : "w-1.5 bg-slate-300 dark:bg-[#243247]"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Supply List Card (4 cols) */}
+                  <div className="lg:col-span-4 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC]">Supply List</h3>
+                      <button
+                        onClick={() => setActiveTab("Inventory")}
+                        className="text-xs font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline cursor-pointer"
+                      >
+                        Update
+                      </button>
+                    </div>
+
+                    <div className="space-y-3.5">
+                      {supplies.map((sup) => {
+                        const pct = Math.min(100, Math.max(8, Math.round((sup.quantity / sup.maxCapacity) * 100)));
+                        return (
+                          <div
+                            key={sup.id}
+                            onClick={() => {
+                              setSelectedSupplyForEdit(sup);
+                              setEditSupplyQty(sup.quantity);
+                              setUpdateSupplyModal(true);
+                            }}
+                            className="space-y-1.5 cursor-pointer group"
+                          >
+                            <div className="flex items-center justify-between text-xs">
+                              <div className="flex items-center gap-1.5 font-bold text-[#0F172A] dark:text-[#F8FAFC] group-hover:text-cyan-600 dark:group-hover:text-[#0FFFFF] transition-colors">
+                                <span>{sup.name}</span>
+                                {sup.isLow && <AlertTriangle size={13} className="text-red-500" />}
+                              </div>
+                              <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                                {sup.quantity} {sup.unit}
                               </span>
-                            </td>
-                            <td className="py-3.5 text-right font-medium text-slate-400 dark:text-[#A8BBC9]">{row.created}</td>
-                          </tr>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-[#1E2D3D] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  sup.isLow
+                                    ? "bg-gradient-to-r from-red-500 to-orange-400"
+                                    : "bg-gradient-to-r from-[#0284C7] to-[#0FFFFF]"
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Urgent Action Banner */}
-              {pendingCount > 0 ? (
-                <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <AlertCircle className="text-amber-600 dark:text-amber-400" size={18} />
-                      <h3 className="font-black text-sm text-amber-900 dark:text-amber-300">
-                        Urgent Attention Required ({pendingCount} order{pendingCount > 1 ? "s" : ""})
-                      </h3>
                     </div>
-                    <button
+                  </div>
+                </div>
+
+                {/* Row 4: Financial Summary + Operational Status + Total Customers */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* Financial Summary (3 cols) */}
+                  <div className="lg:col-span-3 flex flex-col gap-4">
+                    {/* Balance Card */}
+                    <div className="flex-1 rounded-2xl border border-[#E2E8F0] dark:border-[#0FFFFF]/30 bg-gradient-to-br from-[#0B3B52] to-[#071D2B] text-white p-5 shadow-xs flex flex-col justify-between">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-cyan-100">Balance</span>
+                        <span className="text-[10px] font-semibold text-cyan-200">Last 7 Days</span>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="text-2xl font-black tracking-tight">
+                            {showBalance ? "₦132,242" : "₦ ••••••"}
+                          </span>
+                          <button
+                            onClick={() => setShowBalance((p) => !p)}
+                            aria-label="Toggle balance visibility"
+                            className="p-1 rounded-lg hover:bg-white/10 text-cyan-200 cursor-pointer"
+                          >
+                            {showBalance ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        <Wallet size={24} className="text-[#0FFFFF]/70" />
+                      </div>
+                    </div>
+
+                    {/* Unpaid Orders Card */}
+                    <div className="flex-1 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs flex flex-col justify-between">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">Unpaid Orders</span>
+                        <span className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8]">Last 7 Days</span>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="text-2xl font-black tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+                            {showUnpaid ? "₦22,500" : "₦ ••••••"}
+                          </span>
+                          <button
+                            onClick={() => setShowUnpaid((p) => !p)}
+                            aria-label="Toggle unpaid orders visibility"
+                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-[#16253A] text-[#64748B] dark:text-[#94A3B8] cursor-pointer"
+                          >
+                            {showUnpaid ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        <FileText size={22} className="text-cyan-600 dark:text-[#0FFFFF]/70" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Operational Status (4 cols) */}
+                  <div className="lg:col-span-4 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs flex flex-col justify-between gap-3">
+                    <div
                       onClick={() => {
                         setActiveTab("Orders");
                         setStatusFilter("Awaiting Payment");
                       }}
-                      className="text-xs font-black text-amber-800 dark:text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
+                      className="flex items-center gap-3.5 rounded-xl p-2 hover:bg-[#F8FAFC] dark:hover:bg-[#0B1422] transition-colors cursor-pointer"
                     >
-                      View All Awaiting <ArrowRight size={14} />
-                    </button>
-                  </div>
-                  <p className="text-xs text-amber-700 dark:text-amber-400/90">
-                    These orders need payment confirmation or rider pickup assignment before laundry processing can start.
-                  </p>
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {orders
-                      .filter((o) => o.status === "AwaitingPayment" || o.status === "AwaitingPickupAssignment")
-                      .slice(0, 4)
-                      .map((o) => (
-                        <div
-                          key={o.id}
-                          className="flex items-center justify-between gap-3 rounded-xl bg-white dark:bg-[#0d1629] p-3.5 shadow-xs border border-amber-100 dark:border-amber-900/40"
-                        >
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono font-black text-xs text-cyan-800 dark:text-[#0FFFFF]">{o.orderNumber}</span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                                  o.status === "AwaitingPayment"
-                                    ? "bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300"
-                                    : "bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300"
-                                }`}
-                              >
-                                {o.status}
-                              </span>
-                              {o.paymentMethod === "PayOnDelivery" && (
-                                <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[9px] font-bold">
-                                  Pay on Delivery
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs font-bold text-slate-800 dark:text-slate-100 mt-1">{o.customer?.user?.fullName || "Customer"}</p>
-                            <p className="text-[10px] text-slate-400 dark:text-slate-500">₦{Number(o.total).toLocaleString()} • {o.deliveryMode}</p>
-                          </div>
-                          <div>
-                            {o.status === "AwaitingPayment" ? (
-                              <button
-                                disabled={actionLoading === o.id}
-                                onClick={() => handleConfirmPayment(o.id)}
-                                className="rounded-xl bg-emerald-500 text-white px-3 py-1.5 text-xs font-bold hover:bg-emerald-600 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
-                              >
-                                {actionLoading === o.id ? "Confirming..." : "Confirm"}
-                              </button>
-                            ) : (
-                              <button
-                                disabled={actionLoading === o.id}
-                                onClick={() => openAssignModal(o)}
-                                className="rounded-xl bg-[#0FFFFF] text-[#071827] px-3 py-1.5 text-xs font-black hover:opacity-90 transition-opacity shadow-xs disabled:opacity-50 cursor-pointer"
-                              >
-                                Assign Rider
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-emerald-100 dark:border-emerald-900/40 bg-emerald-50/30 dark:bg-emerald-950/20 p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="grid h-8 w-8 place-items-center rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
-                      <CheckCircle2 size={16} />
+                      <div className="w-11 h-11 rounded-xl bg-cyan-50 dark:bg-cyan-950/50 flex items-center justify-center text-cyan-600 dark:text-[#0FFFFF]">
+                        <AlertTriangle size={18} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">Pending Orders</p>
+                        <p className="text-xl font-black text-[#0F172A] dark:text-[#F8FAFC]">{pendingOrdersCount}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-xs font-black text-emerald-900 dark:text-emerald-300">All Incoming Orders Handled</p>
-                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400">No orders awaiting payment or pickup dispatch right now.</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setActiveTab("Orders")}
-                    className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-[#0d1629] px-3 py-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer"
-                  >
-                    Open Orders Board
-                  </button>
-                </div>
-              )}
 
-              {/* Production Stage Pipeline Breakdown */}
-              <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-[#0d1629] p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-black text-base text-slate-900 dark:text-white">Laundry Production Flow</h3>
-                    <p className="text-xs text-slate-400 dark:text-slate-500">Live operational distribution across production stages</p>
-                  </div>
-                  <span className="text-xs font-bold text-cyan-800 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50 px-3 py-1 rounded-full border border-transparent dark:border-cyan-800/40">
-                    {inProgressCount} in production
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                  {[
-                    {
-                      label: "Intake / Sort",
-                      count: orders.filter((o) => ["LaundryReceived", "Sorting"].includes(o.status)).length,
-                    },
-                    {
-                      label: "Washing",
-                      count: orders.filter((o) => o.status === "Washing").length,
-                    },
-                    {
-                      label: "Thermal Drying",
-                      count: orders.filter((o) => o.status === "Drying").length,
-                    },
-                    {
-                      label: "Steam Ironing",
-                      count: orders.filter((o) => o.status === "Ironing").length,
-                    },
-                    {
-                      label: "Packaging & Ready",
-                      count: orders.filter((o) => ["Packaging", "ReadyForDelivery"].includes(o.status)).length,
-                    },
-                  ].map((stage, idx) => (
                     <div
-                      key={stage.label}
                       onClick={() => {
                         setActiveTab("Orders");
                         setStatusFilter("Processing");
                       }}
-                      className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-[#121c33] p-3.5 hover:bg-cyan-50/30 dark:hover:bg-cyan-950/30 hover:border-cyan-200 dark:hover:border-cyan-800 cursor-pointer transition-all"
+                      className="flex items-center gap-3.5 rounded-xl p-2 hover:bg-[#F8FAFC] dark:hover:bg-[#0B1422] transition-colors cursor-pointer"
                     >
-                      <span className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 block">Step 0{idx + 1}</span>
-                      <p className="mt-2 text-xl font-black text-slate-800 dark:text-white">{stage.count}</p>
-                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">{stage.label}</p>
+                      <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/40 flex items-center justify-center text-amber-500">
+                        <Clock size={18} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">On Progress Orders</p>
+                        <p className="text-xl font-black text-[#0F172A] dark:text-[#F8FAFC]">{onProgressOrdersCount}</p>
+                      </div>
                     </div>
-                  ))}
+
+                    <div
+                      onClick={() => {
+                        setActiveTab("Orders");
+                        setStatusFilter("Completed");
+                      }}
+                      className="flex items-center gap-3.5 rounded-xl p-2 hover:bg-[#F8FAFC] dark:hover:bg-[#0B1422] transition-colors cursor-pointer"
+                    >
+                      <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 size={18} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">Finished Orders</p>
+                        <p className="text-xl font-black text-[#0F172A] dark:text-[#F8FAFC]">{finishedOrdersCount}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Total Customers Donut (5 cols) */}
+                  <div className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC]">Total Customers</h3>
+                      <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">Last 7 Days</span>
+                    </div>
+                    <TotalCustomersDonutChart
+                      totalCustomers={customers.length > 0 ? customers.length : 1248}
+                      returningCustomers={customers.length > 0 ? Math.max(0, customers.length - 1) : 1039}
+                      newCustomers={customers.length > 0 ? 1 : 209}
+                    />
+                  </div>
+                </div>
+
+                {/* Row 5: Revenue Trend & Order Status Distribution */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* Revenue Trend Chart (7 cols) */}
+                  <div className="lg:col-span-7 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs">
+                    <RevenueTrendChart
+                      activeView={revenueTrendMetric === "revenue" ? "Revenue" : "Orders"}
+                      onToggleView={(view) => setRevenueTrendMetric(view === "Revenue" ? "revenue" : "orders")}
+                    />
+                  </div>
+
+                  {/* Order Status Distribution (5 cols) */}
+                  <div className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs flex flex-col justify-between">
+                    <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC] mb-2">Order Status Distribution</h3>
+                    <div className="my-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+                      <OrdersDonutChart
+                        totalOrders={distTotal}
+                        pending={distPending}
+                        inLaundry={distInLaundry}
+                        ready={distReady}
+                        outForDelivery={distOutForDelivery}
+                        completed={distCompleted}
+                      />
+                      <div className="w-full space-y-2 text-xs font-bold">
+                        {[
+                          { label: "Pending", count: distPending, color: "bg-[#F59E0B]" },
+                          { label: "In Laundry", count: distInLaundry, color: "bg-[#0284C7]" },
+                          { label: "Ready", count: distReady, color: "bg-[#0D9488]" },
+                          { label: "Out for Delivery", count: distOutForDelivery, color: "bg-[#8B5CF6]" },
+                          { label: "Completed", count: distCompleted, color: "bg-[#10B981]" },
+                        ].map((item) => (
+                          <div key={item.label} className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2.5 h-2.5 rounded-full ${item.color}`} />
+                              <span className="text-[#64748B] dark:text-[#94A3B8] font-medium">{item.label}</span>
+                            </div>
+                            <span className="text-[#0F172A] dark:text-[#F8FAFC]">
+                              {item.count} <span className="text-[#64748B] dark:text-[#94A3B8] font-medium">({Math.round((item.count / distTotal) * 100)}%)</span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 6: Recent Orders Table */}
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC]">Recent Orders</h3>
+                    <button
+                      onClick={() => setActiveTab("Orders")}
+                      className="text-xs font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>View All</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E2E8F0] dark:border-[#243247] text-[#64748B] dark:text-[#94A3B8] font-bold">
+                          <th className="pb-3">Order ID</th>
+                          <th className="pb-3">Customer</th>
+                          <th className="pb-3">Service</th>
+                          <th className="pb-3">Amount</th>
+                          <th className="pb-3">Status</th>
+                          <th className="pb-3 text-right">Created</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#243247]/70">
+                        {(orders.length > 0
+                          ? orders.slice(0, 5).map((o) => ({
+                              id: o.orderNumber || "#SV-10458",
+                              customer: o.customer?.user?.fullName || "Customer",
+                              service: o.deliveryMode === "Express" ? "Dry Clean (3 pcs)" : "Wash & Fold (12kg)",
+                              amount: `₦${Number(o.total || 6800).toLocaleString()}`,
+                              status: o.status === "Completed" ? "Completed" : o.status === "ReadyForDelivery" ? "Ready" : o.status === "OutForDelivery" ? "Out for Delivery" : "In Laundry",
+                              created: new Date(o.createdAt || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                              raw: o,
+                            }))
+                          : [
+                              { id: "#SV-10458", customer: "Amara Okafor", service: "Wash & Fold (12kg)", amount: "₦6,800", status: "In Laundry", created: "Nov 12, 10:24 AM", raw: undefined as Order | undefined },
+                              { id: "#SV-10457", customer: "Tunde Adebayo", service: "Dry Clean (3 pcs)", amount: "₦4,500", status: "Ready", created: "Nov 12, 09:42 AM", raw: undefined as Order | undefined },
+                              { id: "#SV-10456", customer: "Kelechi Nwosu", service: "Wash & Iron (8kg)", amount: "₦5,200", status: "Out for Delivery", created: "Nov 12, 08:17 AM", raw: undefined as Order | undefined },
+                            ]
+                        ).map((row, idx) => (
+                          <tr
+                            key={row.id + idx}
+                            onClick={() => (row as any).raw && setSelectedOrder((row as any).raw)}
+                            className="hover:bg-slate-50/80 dark:hover:bg-[#16253A]/60 transition-colors cursor-pointer"
+                          >
+                            <td className="py-3.5 font-bold font-mono text-[#0F172A] dark:text-[#F8FAFC]">{row.id}</td>
+                            <td className="py-3.5 font-bold text-[#0F172A] dark:text-[#F8FAFC]">{row.customer}</td>
+                            <td className="py-3.5 font-medium text-[#64748B] dark:text-[#94A3B8]">{row.service}</td>
+                            <td className="py-3.5 font-black text-[#0F172A] dark:text-[#F8FAFC]">{row.amount}</td>
+                            <td className="py-3.5">
+                              <span className={`inline-block px-3 py-1 rounded-full text-[11px] font-bold ${statusBadgeStyles[row.status] || "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"}`}>
+                                {row.status}
+                              </span>
+                            </td>
+                            <td className="py-3.5 text-right font-medium text-[#64748B] dark:text-[#94A3B8]">{row.created}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* TAB: INVENTORY */}
+          {activeTab === "Inventory" && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-black text-[#0F172A] dark:text-[#F8FAFC]">Supply Inventory</h1>
+                  <p className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                    Monitor detergents, packaging, and finishing supplies across {branchFilter}.
+                  </p>
+                </div>
+                <span className="rounded-xl border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+                  {supplies.filter((s) => s.isLow).length} items need restock
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5">
+                  <p className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">Tracked Supplies</p>
+                  <p className="mt-1 text-2xl font-black text-[#0F172A] dark:text-[#F8FAFC]">{supplies.length}</p>
+                </div>
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5">
+                  <p className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">Low Stock Alerts</p>
+                  <p className="mt-1 text-2xl font-black text-red-500">{supplies.filter((s) => s.isLow).length}</p>
+                </div>
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5">
+                  <p className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">Healthy Stock</p>
+                  <p className="mt-1 text-2xl font-black text-emerald-500">{supplies.filter((s) => !s.isLow).length}</p>
                 </div>
               </div>
 
-              {/* Two Column Grid: Fleet Telemetry & Recent Activity */}
-              <div className="grid gap-6 lg:grid-cols-2">
-                {/* Active Fleet Mini-Overview */}
-                <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-black text-base text-slate-900">Fleet Availability</h3>
-                      <p className="text-xs text-slate-400">Live courier roster & availability status</p>
-                    </div>
-                    <button
-                      onClick={() => setActiveTab("Dispatch Riders")}
-                      className="text-xs font-bold text-cyan-700 hover:underline flex items-center gap-1"
-                    >
-                      Manage Fleet <ArrowRight size={14} />
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {riders.length === 0 ? (
-                      <p className="text-xs text-slate-400 py-4 text-center">No dispatch riders registered</p>
-                    ) : (
-                      riders.map((r) => (
-                        <div
-                          key={r.id}
-                          className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 hover:border-cyan-200 transition-colors"
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#0FFFFF] font-black text-xs text-slate-900">
-                              {r.firstName[0]}{r.lastName[0]}
+              <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-5 shadow-xs overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E2E8F0] dark:border-[#243247] text-[#64748B] dark:text-[#94A3B8] font-bold">
+                      <th className="pb-3">Supply Name</th>
+                      <th className="pb-3">Category</th>
+                      <th className="pb-3">Current Stock</th>
+                      <th className="pb-3">Level</th>
+                      <th className="pb-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#243247]/70">
+                    {supplies.map((sup) => {
+                      const pct = Math.min(100, Math.max(8, Math.round((sup.quantity / sup.maxCapacity) * 100)));
+                      return (
+                        <tr key={sup.id} className="hover:bg-slate-50/70 dark:hover:bg-[#16253A]/50">
+                          <td className="py-3.5 font-bold text-[#0F172A] dark:text-[#F8FAFC] flex items-center gap-2">
+                            <span>{sup.name}</span>
+                            {sup.isLow && <AlertTriangle size={14} className="text-red-500" />}
+                          </td>
+                          <td className="py-3.5 text-[#64748B] dark:text-[#94A3B8]">{sup.category}</td>
+                          <td className="py-3.5 font-black text-[#0F172A] dark:text-[#F8FAFC]">
+                            {sup.quantity} {sup.unit}
+                          </td>
+                          <td className="py-3.5 w-48">
+                            <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-[#1E2D3D] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${sup.isLow ? "bg-red-500" : "bg-[#0FFFFF]"}`}
+                                style={{ width: `${pct}%` }}
+                              />
                             </div>
-                            <div>
-                              <p className="text-xs font-bold text-slate-900">{r.firstName} {r.lastName}</p>
-                              <p className="text-[10px] text-slate-400">{r.totalDeliveries} trips • {r.rating || 4.9} ★</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`rounded-full px-2.5 py-1 text-[10px] font-black ${
-                                r.availability === "Online"
-                                  ? "bg-emerald-50 text-emerald-600"
-                                  : r.availability === "OnJob"
-                                  ? "bg-blue-50 text-blue-600"
-                                  : "bg-slate-200 text-slate-500"
-                              }`}
+                          </td>
+                          <td className="py-3.5 text-right">
+                            <button
+                              onClick={() => {
+                                setSelectedSupplyForEdit(sup);
+                                setEditSupplyQty(sup.quantity);
+                                setUpdateSupplyModal(true);
+                              }}
+                              className="rounded-xl bg-[#0FFFFF] text-[#07131F] px-3 py-1.5 font-black hover:brightness-105 cursor-pointer"
                             >
-                              ● {r.availability === "Online" ? "Available" : r.availability}
-                            </span>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {/* Recent Orders Snapshot */}
-                <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-black text-base text-slate-900">Recent Customer Activity</h3>
-                      <p className="text-xs text-slate-400">Latest orders submitted to this hub</p>
-                    </div>
-                    <button
-                      onClick={() => setActiveTab("Orders")}
-                      className="text-xs font-bold text-cyan-700 hover:underline flex items-center gap-1"
-                    >
-                      View All ({orders.length}) <ArrowRight size={14} />
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {orders.slice(0, 4).map((o) => (
-                      <div
-                        key={o.id}
-                        onClick={() => setSelectedOrder(o)}
-                        className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 hover:bg-white hover:border-cyan-200 cursor-pointer transition-all"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-black text-xs text-cyan-800">{o.orderNumber}</span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                                o.status === "Completed"
-                                  ? "bg-emerald-50 text-emerald-600"
-                                  : o.status === "AwaitingPayment"
-                                  ? "bg-amber-50 text-amber-600"
-                                  : "bg-cyan-50 text-cyan-700"
-                              }`}
-                            >
-                              {o.status}
-                            </span>
-                          </div>
-                          <p className="text-xs font-bold text-slate-800 mt-1">{o.customer?.user?.fullName || "John Customer"}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="font-black text-xs text-slate-900">₦{Number(o.total).toLocaleString()}</p>
-                          <p className="text-[10px] text-slate-400">{o.deliveryMode}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    onClick={() => setActiveTab("Orders")}
-                    className="w-full rounded-xl bg-[#0FFFFF]/20 text-cyan-900 py-2.5 text-xs font-black text-center hover:bg-[#0FFFFF]/30 transition-colors"
-                  >
-                    Open Full Orders Pipeline →
-                  </button>
-                </div>
+                              Restock
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
@@ -2626,6 +3090,214 @@ export default function Business() {
                   type="button"
                   onClick={() => setCreateSettlementModal(false)}
                   className="rounded-xl border border-slate-200 dark:border-[#284457] px-4 py-3 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Ctrl + K Global Search Palette */}
+      {searchPaletteOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 p-4 pt-20 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] shadow-2xl overflow-hidden">
+            <div className="flex items-center gap-3 border-b border-[#E2E8F0] dark:border-[#243247] px-4 py-3">
+              <Search size={18} className="text-[#64748B] dark:text-[#94A3B8]" />
+              <input
+                type="text"
+                autoFocus
+                placeholder="Search orders, customers, supplies, or jump to tab..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="flex-1 bg-transparent text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] focus:outline-hidden"
+              />
+              <button
+                onClick={() => setSearchPaletteOpen(false)}
+                className="rounded-lg border border-[#E2E8F0] dark:border-[#243247] px-2 py-0.5 text-[10px] font-bold text-[#64748B] dark:text-[#94A3B8] cursor-pointer"
+              >
+                ESC
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto p-3 space-y-3 text-xs">
+              <div>
+                <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">Quick Navigation</p>
+                <div className="grid grid-cols-2 gap-1">
+                  {["Dashboard", "Orders", "Inventory", "Customers", "Dispatch Riders", "Reports & Analytics"].map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => {
+                        setActiveTab(tab);
+                        setSearchPaletteOpen(false);
+                      }}
+                      className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-bold text-[#0F172A] dark:text-[#F8FAFC] hover:bg-slate-100 dark:hover:bg-[#16253A] cursor-pointer"
+                    >
+                      <span>{tab}</span>
+                      <ArrowRight size={12} className="text-[#64748B]" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {supplies.filter((s) => !searchQuery || s.name.toLowerCase().includes(searchQuery.toLowerCase())).length > 0 && (
+                <div>
+                  <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">Inventory Supplies</p>
+                  {supplies
+                    .filter((s) => !searchQuery || s.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                    .slice(0, 3)
+                    .map((s) => (
+                      <button
+                        key={s.id}
+                        onClick={() => {
+                          setSelectedSupplyForEdit(s);
+                          setEditSupplyQty(s.quantity);
+                          setUpdateSupplyModal(true);
+                          setSearchPaletteOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-slate-100 dark:hover:bg-[#16253A] cursor-pointer"
+                      >
+                        <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">{s.name}</span>
+                        <span className={s.isLow ? "text-red-500 font-bold" : "text-[#64748B] dark:text-[#94A3B8]"}>
+                          {s.quantity} {s.unit}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create New Order Modal */}
+      {createOrderModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC]">Create New Order</h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">Log a new walk-in or scheduled laundry order</p>
+              </div>
+              <button
+                onClick={() => setCreateOrderModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-[#16253A] cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateNewOrderSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold block mb-1 text-[#0F172A] dark:text-[#F8FAFC]">Customer Name</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Amara Okafor"
+                  value={newOrderForm.customerName}
+                  onChange={(e) => setNewOrderForm({ ...newOrderForm, customerName: e.target.value })}
+                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-[#F8FAFC] dark:bg-[#080F1D] p-2.5 font-medium outline-hidden focus:border-[#0FFFFF]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1 text-[#0F172A] dark:text-[#F8FAFC]">Phone Number</label>
+                <input
+                  type="tel"
+                  placeholder="0801 234 5678"
+                  value={newOrderForm.customerPhone}
+                  onChange={(e) => setNewOrderForm({ ...newOrderForm, customerPhone: e.target.value })}
+                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-[#F8FAFC] dark:bg-[#080F1D] p-2.5 font-medium outline-hidden focus:border-[#0FFFFF]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold block mb-1 text-[#0F172A] dark:text-[#F8FAFC]">Service</label>
+                  <select
+                    value={newOrderForm.serviceName}
+                    onChange={(e) => setNewOrderForm({ ...newOrderForm, serviceName: e.target.value })}
+                    className="w-full rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-[#F8FAFC] dark:bg-[#080F1D] p-2.5 font-medium outline-hidden focus:border-[#0FFFFF]"
+                  >
+                    <option value="Wash & Fold (12kg)">Wash & Fold (12kg)</option>
+                    <option value="Dry Clean (3 pcs)">Dry Clean (3 pcs)</option>
+                    <option value="Wash & Iron (8kg)">Wash & Iron (8kg)</option>
+                    <option value="Clean and press">Clean and press</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold block mb-1 text-[#0F172A] dark:text-[#F8FAFC]">Amount (₦)</label>
+                  <input
+                    type="number"
+                    min={500}
+                    required
+                    value={newOrderForm.amount}
+                    onChange={(e) => setNewOrderForm({ ...newOrderForm, amount: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-[#F8FAFC] dark:bg-[#080F1D] p-2.5 font-bold outline-hidden focus:border-[#0FFFFF]"
+                  />
+                </div>
+              </div>
+              <div className="pt-2 flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-[#0FFFFF] text-[#07131F] py-2.5 font-black hover:brightness-105 cursor-pointer shadow-xs"
+                >
+                  Create Order
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateOrderModalOpen(false)}
+                  className="rounded-xl border border-[#E2E8F0] dark:border-[#243247] px-4 py-2.5 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Update Supply Stock Modal */}
+      {updateSupplyModal && selectedSupplyForEdit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC]">Update Supply Stock</h3>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">{selectedSupplyForEdit.name} • {selectedSupplyForEdit.category}</p>
+              </div>
+              <button
+                onClick={() => setUpdateSupplyModal(false)}
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-[#16253A] cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateSupplySubmit} className="space-y-4 text-xs">
+              <div>
+                <label className="font-bold block mb-1 text-[#0F172A] dark:text-[#F8FAFC]">
+                  New Quantity ({selectedSupplyForEdit.unit.replace(" left", "")})
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={selectedSupplyForEdit.maxCapacity * 2}
+                  required
+                  value={editSupplyQty}
+                  onChange={(e) => setEditSupplyQty(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-[#F8FAFC] dark:bg-[#080F1D] p-3 text-sm font-black outline-hidden focus:border-[#0FFFFF]"
+                />
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-1">
+                  Low stock alert threshold: {selectedSupplyForEdit.lowStockThreshold}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-[#0FFFFF] text-[#07131F] py-2.5 font-black hover:brightness-105 cursor-pointer"
+                >
+                  Save Stock Level
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUpdateSupplyModal(false)}
+                  className="rounded-xl border border-[#E2E8F0] dark:border-[#243247] px-4 py-2.5 font-bold cursor-pointer"
                 >
                   Cancel
                 </button>

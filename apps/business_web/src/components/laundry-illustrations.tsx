@@ -232,3 +232,288 @@ export function OrdersDonutChart({
   );
 }
 
+export function SparklineWave({ className = "w-full h-8" }: { className?: string }) {
+  return (
+    <div className={`overflow-hidden pointer-events-none ${className}`}>
+      <svg viewBox="0 0 160 40" fill="none" className="w-full h-full" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="wave-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0FFFFF" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#0FFFFF" stopOpacity="0.0" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M0 30 Q 30 10, 60 22 T 120 12 T 160 5 L 160 40 L 0 40 Z"
+          fill="url(#wave-grad)"
+        />
+        <path
+          d="M0 30 Q 30 10, 60 22 T 120 12 T 160 5"
+          stroke="#0FFFFF"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
+}
+
+export function TotalCustomersDonutChart({
+  totalCustomers = 1248,
+  returningCustomers = 1039,
+  newCustomers = 209,
+}: {
+  totalCustomers?: number;
+  returningCustomers?: number;
+  newCustomers?: number;
+}) {
+  const sum = returningCustomers + newCustomers || 1;
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  const retLen = (returningCustomers / sum) * circumference;
+  const newLen = (newCustomers / sum) * circumference;
+
+  return (
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
+      <div className="relative flex items-center justify-center shrink-0">
+        <svg className="w-36 h-36 transform -rotate-90" viewBox="0 0 140 140">
+          <circle
+            cx="70"
+            cy="70"
+            r={radius}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="16"
+            className="text-slate-100 dark:text-[#1E2C3F]"
+          />
+          {/* Returning (Deep cyan/teal) */}
+          <circle
+            cx="70"
+            cy="70"
+            r={radius}
+            fill="none"
+            stroke="#0284C7"
+            strokeWidth="16"
+            strokeDasharray={`${retLen} ${circumference - retLen}`}
+            strokeDashoffset={0}
+          />
+          {/* New (Light Cyan / Sky Blue) */}
+          <circle
+            cx="70"
+            cy="70"
+            r={radius}
+            fill="none"
+            stroke="#38BDF8"
+            strokeWidth="16"
+            strokeDasharray={`${newLen} ${circumference - newLen}`}
+            strokeDashoffset={-retLen}
+          />
+        </svg>
+        <div className="absolute text-center flex flex-col items-center justify-center pointer-events-none">
+          <span className="text-xl font-black text-[#102235] dark:text-[#F4FBFF]">
+            {totalCustomers.toLocaleString()}
+          </span>
+          <span className="text-[10px] font-bold text-slate-400 dark:text-[#94A3B8] -mt-0.5">
+            Customers
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-3 text-xs w-full">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#0284C7]" />
+            <span className="text-slate-600 dark:text-[#94A3B8] font-medium">Returning</span>
+          </div>
+          <span className="font-bold text-[#102235] dark:text-[#F4FBFF]">
+            {returningCustomers.toLocaleString()} ({Math.round((returningCustomers / sum) * 100)}%)
+          </span>
+        </div>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#38BDF8]" />
+            <span className="text-slate-600 dark:text-[#94A3B8] font-medium">New</span>
+          </div>
+          <span className="font-bold text-[#102235] dark:text-[#F4FBFF]">
+            {newCustomers.toLocaleString()} ({Math.round((newCustomers / sum) * 100)}%)
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function RevenueTrendChart({
+  activeView = "Revenue",
+  onToggleView,
+  revenueData,
+}: {
+  activeView?: "Revenue" | "Orders";
+  onToggleView?: (view: "Revenue" | "Orders") => void;
+  revenueData?: number[];
+}) {
+  const [hoveredIdx, setHoveredIdx] = React.useState<number | null>(7);
+  const labels = ["Mar 5", "Mar 6", "Mar 7", "Mar 8", "Mar 9", "Mar 10", "Mar 11", "Mar 12"];
+  
+  const defaultRev = [180, 240, 260, 310, 340, 410, 440, 482];
+  const points = revenueData || defaultRev;
+  const maxVal = 600;
+  
+  const width = 640;
+  const height = 160;
+  const paddingX = 20;
+  const paddingY = 15;
+  const innerW = width - paddingX * 2;
+  const innerH = height - paddingY * 2;
+
+  const coords = points.map((val, i) => {
+    const x = paddingX + (i / (points.length - 1)) * innerW;
+    const y = height - paddingY - (val / maxVal) * innerH;
+    return { x, y, val, label: labels[i] };
+  });
+
+  let pathD = `M ${coords[0].x} ${coords[0].y}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i];
+    const p1 = coords[i + 1];
+    const cpX = (p0.x + p1.x) / 2;
+    pathD += ` C ${cpX} ${p0.y}, ${cpX} ${p1.y}, ${p1.x} ${p1.y}`;
+  }
+
+  const areaD = `${pathD} L ${coords[coords.length - 1].x} ${height} L ${coords[0].x} ${height} Z`;
+
+  return (
+    <div className="w-full space-y-3">
+      {/* Header Controls */}
+      <div className="flex items-center justify-between">
+        <h3 className="text-base font-black text-[#0F172A] dark:text-[#F8FAFC]">Revenue Trend</h3>
+        <div className="flex items-center rounded-xl border border-slate-200/80 dark:border-[#243247] bg-slate-100/70 dark:bg-[#0B1422] p-0.5 gap-1">
+          <button
+            type="button"
+            onClick={() => onToggleView && onToggleView("Revenue")}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
+              activeView === "Revenue"
+                ? "bg-[#0FFFFF] text-[#07131F] font-black shadow-xs"
+                : "text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            Revenue
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleView && onToggleView("Orders")}
+            className={`rounded-lg px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
+              activeView === "Orders"
+                ? "bg-[#0FFFFF] text-[#07131F] font-black shadow-xs"
+                : "text-slate-500 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            Orders
+          </button>
+        </div>
+      </div>
+
+      {/* SVG Chart with Y-Axis */}
+      <div className="relative flex">
+        {/* Y-Axis scale */}
+        <div className="flex flex-col justify-between text-[10px] font-bold text-slate-400 dark:text-[#94A3B8] pr-2 select-none h-[160px] -mt-1">
+          <span>₦600K</span>
+          <span>₦500K</span>
+          <span>₦400K</span>
+          <span>₦300K</span>
+          <span>₦200K</span>
+          <span>₦100K</span>
+          <span>₦0</span>
+        </div>
+
+        {/* Chart Canvas */}
+        <div className="relative flex-1">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="w-full h-[160px] overflow-visible"
+            preserveAspectRatio="none"
+          >
+            <defs>
+              <linearGradient id="rev-area-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#0FFFFF" stopOpacity="0.45" />
+                <stop offset="60%" stopColor="#0FFFFF" stopOpacity="0.12" />
+                <stop offset="100%" stopColor="#0FFFFF" stopOpacity="0.0" />
+              </linearGradient>
+            </defs>
+
+            {/* Horizontal guide lines */}
+            {[0, 1, 2, 3, 4, 5, 6].map((i) => {
+              const y = paddingY + (i / 6) * innerH;
+              return (
+                <line
+                  key={i}
+                  x1={paddingX}
+                  y1={y}
+                  x2={width - paddingX}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeDasharray="4 4"
+                  className="text-slate-100 dark:text-[#1B2A3E]"
+                  strokeWidth="1"
+                />
+              );
+            })}
+
+            {/* Gradient Area Fill */}
+            <path d={areaD} fill="url(#rev-area-grad)" />
+
+            {/* Cyan Stroke Line */}
+            <path
+              d={pathD}
+              fill="none"
+              stroke="#0FFFFF"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+
+            {/* Points & Interactive Nodes */}
+            {coords.map((c, i) => (
+              <g key={i} className="cursor-pointer" onClick={() => setHoveredIdx(i)}>
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r="4.5"
+                  fill="#0FFFFF"
+                  stroke="#080F1D"
+                  strokeWidth="2"
+                  className="transition-transform hover:scale-150"
+                />
+                {hoveredIdx === i && (
+                  <line
+                    x1={c.x}
+                    y1={c.y}
+                    x2={c.x}
+                    y2={height}
+                    stroke="#0FFFFF"
+                    strokeWidth="1.5"
+                    strokeDasharray="3 3"
+                  />
+                )}
+              </g>
+            ))}
+          </svg>
+
+          {/* Peak Tooltip Pill */}
+          <div
+            className="absolute top-2 right-4 rounded-lg bg-[#07131F] text-[#0FFFFF] border border-[#0FFFFF]/40 px-2.5 py-1 text-[11px] font-black shadow-lg pointer-events-none flex items-center gap-1"
+          >
+            <span>₦482,600</span>
+          </div>
+
+          {/* X-Axis Labels */}
+          <div className="flex justify-between text-[11px] font-bold text-slate-400 dark:text-[#94A3B8] pt-2 px-2 select-none">
+            {labels.map((l, i) => (
+              <span key={i}>{l}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
