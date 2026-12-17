@@ -17,8 +17,16 @@ dist/
 .nx/workspace-data
 
 # Environment files
+.env
+**/.env
 .env.local
 .env.*.local
+!.env.example
+!**/.env.example
+
+# Compiled Go binaries
+backend-go/api
+backend-go/app
 
 # Logs
 *.log
