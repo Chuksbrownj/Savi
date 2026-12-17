@@ -1,12 +1,22 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { api } from "../lib/api";
+import {
+  api,
+  AUTH_EXPIRED_EVENT,
+  AuthUser,
+  initializePayment,
+  logout,
+  restoreSession,
+  savePendingPayment,
+} from "../lib/api";
+import { AuthScreen } from "../components/auth-screen";
 import { ThemeToggle } from "../components/theme-toggle";
 import { GoogleMapPickerModal, VERIFIED_LAGOS_STREETS } from "../components/google-map-picker-modal";
 import { searchOpenMapX } from "../lib/openmapx-client";
 import { FoldedTowelsGraphic, WashingMachineIllustration } from "../components/laundry-illustrations";
 import {
+  AlertCircle,
   ArrowLeft,
   Bell,
   Bot,
@@ -25,6 +35,7 @@ import {
   Info,
   Layers,
   Loader2,
+  LogOut,
   MapPin,
   MessageSquare,
   Minus,
@@ -68,6 +79,7 @@ interface OrderItem {
   status: "In Progress" | "Completed" | "Pending" | "Cancelled";
   rawStatus?: string;
   paymentMethod?: string;
+  paymentStatus?: string;
   date: string;
   estimatedDelivery: string;
   currentStep: number;
@@ -85,57 +97,6 @@ const INITIAL_SERVICES: ServiceItem[] = [
   { id: "s0000000-0000-0000-0000-000000000003", name: "Iron Only", price: 1000, formattedPrice: "₦1,000/item", desc: "Crisp pressing for shirts and native wears", unit: "PerItem", pricingId: "p0000000-0000-0000-0000-000000000003", businessId: "b1111111-1111-1111-1111-111111111111", icon: Sparkles },
 ];
 
-const INITIAL_ORDERS: OrderItem[] = [
-  {
-    id: "#LDY-00123",
-    service: "Wash & Fold",
-    itemsCount: 8,
-    price: "₦6,500",
-    status: "In Progress",
-    date: "Today, 10:30 AM",
-    estimatedDelivery: "Today, 4:00 PM",
-    currentStep: 3,
-    rider: {
-      name: "Daniel Okafor",
-      phone: "+234 801 234 5678",
-      rating: "4.8",
-      rides: 320,
-    },
-  },
-  {
-    id: "#LDY-00122",
-    service: "Dry Cleaning",
-    itemsCount: 3,
-    price: "₦7,000",
-    status: "Completed",
-    date: "Yesterday, 2:15 PM",
-    estimatedDelivery: "Delivered",
-    currentStep: 7,
-    rider: {
-      name: "Tunde Bakare",
-      phone: "+234 802 345 6789",
-      rating: "4.9",
-      rides: 512,
-    },
-  },
-  {
-    id: "#LDY-00121",
-    service: "Iron Only",
-    itemsCount: 5,
-    price: "₦5,000",
-    status: "Pending",
-    date: "Oct 20, 9:00 AM",
-    estimatedDelivery: "Tomorrow, 12:00 PM",
-    currentStep: 1,
-    rider: {
-      name: "Daniel Okafor",
-      phone: "+234 801 234 5678",
-      rating: "4.8",
-      rides: 320,
-    },
-  },
-];
-
 const ORDER_STEPS = [
   "Order Created",
   "Confirmed & Scheduled",
@@ -148,11 +109,18 @@ const ORDER_STEPS = [
 ];
 
 export default function CustomerApp() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"home" | "services" | "track" | "orders" | "shop" | "profile">("home");
   const [services, setServices] = useState<ServiceItem[]>(INITIAL_SERVICES);
+  const [activeBranchId, setActiveBranchId] = useState<string>("");
   const [paymentTiming, setPaymentTiming] = useState<"PayOnDelivery" | "Full">("PayOnDelivery");
-  const [orders, setOrders] = useState<OrderItem[]>(INITIAL_ORDERS);
-  const [activeOrderId, setActiveOrderId] = useState<string>("#LDY-00123");
+  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [activeOrderId, setActiveOrderId] = useState<string>("");
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedServiceId, setSelectedServiceId] = useState<string>("s0000000-0000-0000-0000-000000000001");
   const [itemQuantity, setItemQuantity] = useState<number>(5);
@@ -186,13 +154,10 @@ export default function CustomerApp() {
 
   // Modal states for profile
   const [profileModal, setProfileModal] = useState<string | null>(null);
-  const [userName, setUserName] = useState("Amara Okafor");
-  const [userPhone, setUserPhone] = useState("+234 812 345 6789");
-  const [userEmail, setUserEmail] = useState("sarah.johnson@example.com");
-  const [addresses, setAddresses] = useState([
-    { id: "a1", label: "Home", address: "14 Admiralty Way, Lekki Phase 1, Lagos" },
-    { id: "a2", label: "Office", address: "Plot 8 Victoria Island, Lagos" },
-  ]);
+  const [userName, setUserName] = useState("Savi Customer");
+  const [userPhone, setUserPhone] = useState("");
+  const [userEmail, setUserEmail] = useState("");
+  const [addresses, setAddresses] = useState<{ id: string; label: string; address: string }[]>([]);
   const [newAddressInput, setNewAddressInput] = useState("");
   const [notificationSettings, setNotificationSettings] = useState({
     push: true,
@@ -268,33 +233,38 @@ export default function CustomerApp() {
   const fetchLiveOrders = async () => {
     try {
       const data = await api<{ orders: any[] }>("/api/v1/orders");
-      if (data && data.orders && data.orders.length > 0) {
+      if (data && Array.isArray(data.orders)) {
         const mapped: OrderItem[] = data.orders.map((o) => ({
           id: o.orderNumber,
           dbId: o.id,
           rawStatus: o.status,
           paymentMethod: o.paymentMethod || "PayOnDelivery",
-          service: "Wash & Fold",
-          itemsCount: 3,
+          paymentStatus: o.paymentStatus || "Pending",
+          service: "Laundry Service",
+          itemsCount: 1,
           price: `₦${Number(o.total).toLocaleString()}`,
           status: o.status === "Completed" ? "Completed" : o.status === "AwaitingPayment" ? "Pending" : o.status === "Cancelled" ? "Cancelled" : "In Progress",
           date: new Date(o.createdAt).toLocaleDateString(),
           estimatedDelivery: new Date(o.scheduledDeliveryAt).toLocaleDateString(),
           currentStep: getStepFromStatus(o.status),
           rider: {
-            name: "Daniel Okafor",
-            phone: "+234 801 234 5678",
-            rating: "4.8",
-            rides: 320,
+            name: "Assigned Rider",
+            phone: "Pending assignment",
+            rating: "4.9",
+            rides: 120,
           },
         }));
         setOrders(mapped);
-        if (!activeOrderId || activeOrderId === "#LDY-00123") {
-          setActiveOrderId(mapped[0].id);
-        }
+        setActiveOrderId((prev) => {
+          if (prev && mapped.some((m) => m.id === prev || m.dbId === prev)) {
+            const match = mapped.find((m) => m.id === prev || m.dbId === prev);
+            return match ? match.id : prev;
+          }
+          return mapped[0]?.id || "";
+        });
       }
     } catch (e) {
-      console.log("Using local orders fallback:", e);
+      console.log("Failed to fetch orders:", e);
     }
   };
 
@@ -496,13 +466,64 @@ export default function CustomerApp() {
           };
         });
         setServices(mapped);
+        setSelectedServiceId((prev) => (mapped.some((m) => m.id === prev) ? prev : mapped[0].id));
+
+        const firstBusinessId = mapped[0]?.businessId;
+        if (firstBusinessId) {
+          try {
+            const branchData = await api<{ branches: { id: string }[] }>(
+              `/api/v1/branches?businessId=${encodeURIComponent(firstBusinessId)}`
+            );
+            if (branchData?.branches?.[0]?.id) {
+              setActiveBranchId(branchData.branches[0].id);
+            }
+          } catch {
+            // Keep existing branch fallback if branch query fails
+          }
+        }
       }
     } catch (e) {
       console.log("Live services fallback:", e);
     }
   };
 
+  // Restore session on mount & honor callback query params (?tab=track&order=...)
   useEffect(() => {
+    let active = true;
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const qTab = params.get("tab");
+      const qOrder = params.get("order");
+      if (qOrder) setActiveOrderId(qOrder);
+      if (qTab === "track" || qTab === "orders" || qTab === "services" || qTab === "profile") {
+        setTab(qTab);
+      }
+    }
+
+    restoreSession().then((user) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (user) {
+        if (user.fullName) setUserName(user.fullName);
+        if (user.email) setUserEmail(user.email);
+        if (user.phone) setUserPhone(user.phone);
+      }
+      setAuthChecking(false);
+    });
+
+    const onExpired = () => {
+      setAuthUser(null);
+      setAuthNotice("Your session expired. Please sign in again.");
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
     fetchProfile();
     fetchAddresses();
     fetchLiveServices();
@@ -510,18 +531,72 @@ export default function CustomerApp() {
     const interval = setInterval(() => {
       fetchLiveOrders();
       fetchLiveServices();
-    }, 3000);
+    }, 5000);
     return () => clearInterval(interval);
-  }, []);
+  }, [authUser]);
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setAuthNotice(null);
+    setAuthUser(user);
+    if (user.fullName) setUserName(user.fullName);
+    if (user.email) setUserEmail(user.email);
+    if (user.phone) setUserPhone(user.phone);
+    showToast(`Welcome, ${user.fullName || user.email || "Customer"}!`);
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setAuthUser(null);
+    setOrders([]);
+    setAddresses([]);
+    setActiveOrderId("");
+    setTab("home");
+    setAuthNotice(null);
+  };
+
+  const handlePayOrder = async (orderId: string, orderNumber?: string) => {
+    setCheckoutError(null);
+    setPayingOrderId(orderId);
+    try {
+      const init = await initializePayment(orderId);
+      savePendingPayment({
+        orderId,
+        orderNumber,
+        reference: init.payment.reference,
+        amount: init.payment.amount,
+        currency: init.payment.currency,
+      });
+      showToast("Redirecting to Flutterwave secure checkout...");
+      window.location.assign(init.checkoutUrl);
+    } catch (err) {
+      const msg = (err as Error).message || "Could not start Flutterwave payment.";
+      setCheckoutError(msg);
+      showToast(msg);
+    } finally {
+      setPayingOrderId(null);
+    }
+  };
 
   const handleCreateOrder = async () => {
     const selectedSvc = services.find((s) => s.id === selectedServiceId) || services[0];
+    if (!selectedSvc) {
+      setCheckoutError("Please select a laundry service.");
+      return;
+    }
+    if (!orderStreet.trim()) {
+      setCheckoutError("Please enter your pickup street address.");
+      return;
+    }
+
+    setCheckoutError(null);
+    setSubmittingOrder(true);
+
     const tomorrow = new Date(Date.now() + 86400000).toISOString();
     const nextDay = new Date(Date.now() + 172800000).toISOString();
 
     const pickupAddressPayload = {
       label: "Pickup Location",
-      line1: orderStreet.trim() || "14 Admiralty Way, Lekki Phase 1",
+      line1: orderStreet.trim(),
       line2: orderLandmark.trim(),
       city: orderCity.trim() || "Lagos",
       state: "Lagos",
@@ -532,11 +607,25 @@ export default function CustomerApp() {
     };
 
     try {
+      let branchId = activeBranchId;
+      const businessId = selectedSvc.businessId || "b1111111-1111-1111-1111-111111111111";
+      if (!branchId) {
+        try {
+          const bRes = await api<{ branches: { id: string }[] }>(
+            `/api/v1/branches?businessId=${encodeURIComponent(businessId)}`
+          );
+          branchId = bRes?.branches?.[0]?.id || "";
+          if (branchId) setActiveBranchId(branchId);
+        } catch {
+          // fallback below
+        }
+      }
+
       const res = await api<{ order: any }>("/api/v1/orders", {
         method: "POST",
         body: JSON.stringify({
-          businessId: selectedSvc.businessId || "b1111111-1111-1111-1111-111111111111",
-          branchId: "b2222222-2222-2222-2222-222222222222",
+          businessId,
+          branchId: branchId || "b2222222-2222-2222-2222-222222222222",
           pickupAddress: pickupAddressPayload,
           deliveryAddress: pickupAddressPayload,
           paymentMethod: paymentTiming,
@@ -561,45 +650,42 @@ export default function CustomerApp() {
         if (saveAddressForFuture) {
           await fetchAddresses();
         }
-        if (paymentTiming === "PayOnDelivery") {
-          showToast(`Order ${res.order.orderNumber} placed! Pickup scheduled — Pay After Service on delivery.`);
-        } else {
-          showToast(`Order ${res.order.orderNumber} created! Proceeding to online payment.`);
-        }
         await fetchLiveOrders();
         setActiveOrderId(res.order.orderNumber);
+
+        if (paymentTiming === "Full" || res.order.status === "AwaitingPayment") {
+          try {
+            const init = await initializePayment(res.order.id);
+            savePendingPayment({
+              orderId: res.order.id,
+              orderNumber: res.order.orderNumber,
+              reference: init.payment.reference,
+              amount: init.payment.amount,
+              currency: init.payment.currency,
+            });
+            showToast(`Order ${res.order.orderNumber} created! Redirecting to Flutterwave...`);
+            window.location.assign(init.checkoutUrl);
+            return;
+          } catch (payErr) {
+            const payMsg = (payErr as Error).message || "Flutterwave checkout could not be initialized.";
+            setCheckoutError(
+              `Order ${res.order.orderNumber} was saved, but payment could not start: ${payMsg}. You can retry payment from the Track tab.`
+            );
+            setTab("track");
+            return;
+          }
+        }
+
+        showToast(`Order ${res.order.orderNumber} placed! Pickup scheduled — Pay After Service on delivery.`);
         setTab("track");
-        return;
       }
     } catch (err) {
-      console.warn("Order API unavailable, saving order locally:", (err as Error).message);
+      const msg = (err as Error).message || "Could not create order. Please try again.";
+      setCheckoutError(msg);
+      showToast(msg);
+    } finally {
+      setSubmittingOrder(false);
     }
-
-    const totalPrice = selectedSvc.price * itemQuantity;
-    const newId = `#SAV-${Math.floor(100 + Math.random() * 900)}`;
-
-    const newOrder: OrderItem = {
-      id: newId,
-      service: selectedSvc.name,
-      itemsCount: itemQuantity,
-      price: `₦${totalPrice.toLocaleString()}`,
-      status: "In Progress",
-      paymentMethod: paymentTiming,
-      date: "Just now",
-      estimatedDelivery: "Tomorrow, 4:00 PM",
-      currentStep: 1,
-      rider: {
-        name: "Daniel Okafor",
-        phone: "+234 801 234 5678",
-        rating: "4.8",
-        rides: 320,
-      },
-    };
-
-    setOrders([newOrder, ...orders]);
-    setActiveOrderId(newId);
-    showToast(paymentTiming === "PayOnDelivery" ? `Order ${newId} placed! Pickup scheduled — Pay After Service.` : `Order ${newId} placed successfully!`);
-    setTab("track");
   };
 
   const handleSendMessage = () => {
@@ -626,6 +712,19 @@ export default function CustomerApp() {
     if (orderFilter === "Completed") return o.status === "Completed";
     return true;
   });
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F4F9FC] dark:bg-[#07131F] text-[#102235] dark:text-[#F4FBFF] flex flex-col items-center justify-center gap-3 p-6">
+        <Loader2 size={28} className="animate-spin text-[#0284C7] dark:text-[#0FFFFF]" />
+        <p className="text-xs font-bold text-[#526579] dark:text-[#A8BBC9]">Restoring your Savi session...</p>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} notice={authNotice} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#F4F9FC] dark:bg-[#07131F] text-[#102235] dark:text-[#F4FBFF] pb-24 font-sans antialiased">
@@ -1241,21 +1340,53 @@ export default function CustomerApp() {
                 </div>
               </div>
 
+              {checkoutError && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-700 dark:text-red-300">
+                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                  <span>{checkoutError}</span>
+                </div>
+              )}
+
               {/* Continue / Create Order Button */}
               <button
                 onClick={handleCreateOrder}
-                className="w-full rounded-2xl bg-[#0FFFFF] py-4 font-black text-slate-900 shadow-md hover:opacity-95 transition-all cursor-pointer flex items-center justify-center gap-2"
+                disabled={submittingOrder}
+                className="w-full rounded-2xl bg-[#0FFFFF] py-4 font-black text-slate-900 shadow-md hover:opacity-95 disabled:opacity-60 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
-                <span>{paymentTiming === "PayOnDelivery" ? "Schedule Pickup (Pay on Delivery)" : "Continue & Pay Online"}</span>
-                <span className="text-xs bg-slate-900/10 px-2 py-0.5 rounded-full">
-                  ₦{((services.find((s) => s.id === selectedServiceId)?.price || 1500) * itemQuantity).toLocaleString()}
-                </span>
+                {submittingOrder ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>{paymentTiming === "PayOnDelivery" ? "Scheduling Pickup..." : "Initializing Flutterwave..."}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{paymentTiming === "PayOnDelivery" ? "Schedule Pickup (Pay on Delivery)" : "Continue & Pay Online"}</span>
+                    <span className="text-xs bg-slate-900/10 px-2 py-0.5 rounded-full">
+                      ₦{((services.find((s) => s.id === selectedServiceId)?.price || 1500) * itemQuantity).toLocaleString()}
+                    </span>
+                  </>
+                )}
               </button>
             </div>
           )}
 
           {/* ===================== TAB: TRACK ===================== */}
           {tab === "track" && (
+            !activeOrder ? (
+              <div className="rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 p-10 text-center space-y-3">
+                <PackageCheck className="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600" />
+                <h2 className="text-lg font-black">No active orders yet</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Schedule your first laundry pickup to track live progress here.
+                </p>
+                <button
+                  onClick={() => setTab("services")}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-[#0FFFFF] px-5 py-3 text-xs font-black text-[#07131F] cursor-pointer"
+                >
+                  Book a Pickup
+                </button>
+              </div>
+            ) : (
             <div className="space-y-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -1331,7 +1462,59 @@ export default function CustomerApp() {
                   );
                 })}
 
-                {activeOrder.paymentMethod === "PayOnDelivery" && (
+                {activeOrder.dbId &&
+                  activeOrder.status !== "Cancelled" &&
+                  (activeOrder.rawStatus === "AwaitingPayment" ||
+                    (activeOrder.paymentMethod !== "PayOnDelivery" &&
+                      activeOrder.paymentStatus &&
+                      activeOrder.paymentStatus !== "Paid")) && (
+                    <div className="mt-4 p-4 rounded-2xl bg-cyan-50 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-800/60 space-y-3">
+                      <div className="flex items-start gap-2.5 text-xs">
+                        <CreditCard size={18} className="text-cyan-700 dark:text-[#0FFFFF] shrink-0 mt-0.5" />
+                        <div>
+                          <p className="font-extrabold text-slate-900 dark:text-white">Payment Required to Unlock Pickup</p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                            Complete your {activeOrder.price} payment securely via Flutterwave to confirm this order.
+                          </p>
+                        </div>
+                      </div>
+                      {checkoutError && (
+                        <p className="text-[11px] font-semibold text-red-600 dark:text-red-300">{checkoutError}</p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={payingOrderId === activeOrder.dbId}
+                        onClick={() => handlePayOrder(activeOrder.dbId!, activeOrder.id)}
+                        className="w-full rounded-xl bg-[#0FFFFF] py-3 text-xs font-black text-[#07131F] shadow-sm hover:brightness-105 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
+                      >
+                        {payingOrderId === activeOrder.dbId ? (
+                          <>
+                            <Loader2 size={14} className="animate-spin" />
+                            <span>Connecting to Flutterwave...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CreditCard size={14} />
+                            <span>Pay {activeOrder.price} with Flutterwave</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                {activeOrder.paymentStatus === "Paid" && (
+                  <div className="mt-4 p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-100 flex items-start gap-3 text-xs text-emerald-900">
+                    <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-extrabold text-emerald-950">Payment Verified</p>
+                      <p className="text-[11px] text-emerald-800 mt-0.5 leading-relaxed">
+                        Your payment of {activeOrder.price} has been verified and reconciled.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {activeOrder.paymentMethod === "PayOnDelivery" && activeOrder.paymentStatus !== "Paid" && (
                   <div className="mt-4 p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-100 flex items-start gap-3 text-xs text-emerald-900">
                     <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
                     <div>
@@ -1391,6 +1574,7 @@ export default function CustomerApp() {
                 </button>
               )}
             </div>
+            )
           )}
 
           {/* ===================== TAB: ORDERS ===================== */}
@@ -1457,7 +1641,17 @@ export default function CustomerApp() {
                         <div className="text-right">
                           <p className="font-bold text-sm text-slate-900">{o.price}</p>
                           <div className="flex flex-col items-end gap-1 mt-1.5">
-                            {o.paymentMethod === "PayOnDelivery" && (
+                            {o.paymentStatus === "Paid" && (
+                              <span className="inline-block rounded-full px-2 py-0.5 text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Paid
+                              </span>
+                            )}
+                            {o.rawStatus === "AwaitingPayment" && (
+                              <span className="inline-block rounded-full px-2 py-0.5 text-[9px] font-black bg-amber-50 text-amber-700 border border-amber-200">
+                                Awaiting Payment
+                              </span>
+                            )}
+                            {o.paymentMethod === "PayOnDelivery" && o.paymentStatus !== "Paid" && (
                               <span className="inline-block rounded-full px-2 py-0.5 text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 Pay on Delivery
                               </span>
@@ -1511,10 +1705,11 @@ export default function CustomerApp() {
                 ))}
 
                 <button
-                  onClick={() => showToast("Logged out of session")}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-100 bg-red-50/50 p-4 text-xs font-bold text-red-600 hover:bg-red-50 transition-all cursor-pointer mt-4"
+                  onClick={handleSignOut}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-100 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/30 p-4 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-all cursor-pointer mt-4"
                 >
-                  Sign Out
+                  <LogOut size={15} />
+                  <span>Sign Out</span>
                 </button>
               </div>
             </div>
@@ -1635,7 +1830,7 @@ export default function CustomerApp() {
         {/* ===================== MODALS ===================== */}
 
         {/* Calling Rider Modal */}
-        {callingRider && (
+        {callingRider && activeOrder && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
             <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
               <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#0FFFFF] animate-pulse">
@@ -1657,7 +1852,7 @@ export default function CustomerApp() {
         )}
 
         {/* Chatting with Rider Modal */}
-        {chattingRider && (
+        {chattingRider && activeOrder && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
             <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 space-y-3 shadow-2xl flex flex-col h-[520px]">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">

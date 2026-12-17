@@ -13,6 +13,7 @@ import {
   DollarSign,
   History,
   Home,
+  Loader2,
   LogOut,
   MapPin,
   Navigation,
@@ -23,7 +24,8 @@ import {
   Truck,
   UserRound,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, AUTH_EXPIRED_EVENT, AuthUser, logout, restoreSession } from "../lib/api";
+import { AuthScreen } from "../components/auth-screen";
 import { ThemeToggle } from "../components/theme-toggle";
 
 interface Job {
@@ -37,26 +39,29 @@ interface Job {
 }
 
 export default function Dispatch() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<"Home" | "Jobs" | "History" | "Profile">("Home");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [completedJobs, setCompletedJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
-  // Rider Profile State
+  // Rider Profile State (hydrated from authenticated session)
   const [isOnline, setIsOnline] = useState(true);
   const [currentRider, setCurrentRider] = useState({
-    name: "Daniel Okafor",
-    phone: "+234 801 234 5678",
-    email: "rider@savi.app",
-    vehicleType: "Motorcycle (Bike)",
-    plateNumber: "LAG-123-AA",
+    name: "Dispatch Rider",
+    phone: "",
+    email: "",
+    vehicleType: "Assigned Fleet Vehicle",
+    plateNumber: "On File",
     rating: "4.9",
-    totalDeliveries: 324,
-    todayEarnings: "₦14,500",
-    bankName: "Access Bank PLC",
-    accountNumber: "0123456789",
-    hub: "Savi Laundry Hub — Ikeja",
+    totalDeliveries: 0,
+    todayEarnings: "₦0",
+    bankName: "Configured by Business",
+    accountNumber: "On File",
+    hub: "Savi Official Dispatch Fleet",
   });
 
   const fetchJobs = async () => {
@@ -86,39 +91,59 @@ export default function Dispatch() {
     }
   };
 
-  const handleSwitchRider = async (riderEmail: string, riderInfo: any) => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem("savi_active_rider_email", riderEmail);
-      localStorage.removeItem("savi_rider_token");
-    }
-    setCurrentRider(riderInfo);
-    setLoading(true);
-    await fetchJobs();
-  };
+  useEffect(() => {
+    let active = true;
+    restoreSession().then((user) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (user) {
+        setCurrentRider((prev) => ({
+          ...prev,
+          name: user.fullName || user.email || "Dispatch Rider",
+          email: user.email || "",
+          phone: user.phone || "",
+        }));
+      }
+      setAuthChecking(false);
+    });
+    const onExpired = () => {
+      setAuthUser(null);
+      setAuthNotice("Your rider session expired. Please sign in again.");
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    };
+  }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const savedEmail = localStorage.getItem("savi_active_rider_email");
-      if (savedEmail === "tunde@savi.app") {
-        setCurrentRider({
-          name: "Tunde Bakare",
-          phone: "+234 802 345 6789",
-          email: "tunde@savi.app",
-          vehicleType: "Delivery Van",
-          plateNumber: "LAG-456-BB",
-          rating: "4.8",
-          totalDeliveries: 198,
-          todayEarnings: "₦22,000",
-          bankName: "Zenith Bank",
-          accountNumber: "2233445566",
-          hub: "Savi Laundry Hub — Ikeja",
-        });
-      }
-    }
+    if (!authUser) return;
     fetchJobs();
-    const interval = setInterval(fetchJobs, 3000); // Live poll every 3s
+    const interval = setInterval(fetchJobs, 5000);
     return () => clearInterval(interval);
-  }, []);
+  }, [authUser]);
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setAuthNotice(null);
+    setAuthUser(user);
+    setCurrentRider((prev) => ({
+      ...prev,
+      name: user.fullName || user.email || "Dispatch Rider",
+      email: user.email || "",
+      phone: user.phone || "",
+    }));
+    setLoading(true);
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setAuthUser(null);
+    setJobs([]);
+    setCompletedJobs([]);
+    setActiveNav("Home");
+    setAuthNotice(null);
+  };
 
   const activeJob = jobs[0];
 
@@ -180,6 +205,19 @@ export default function Dispatch() {
     }
   };
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#f5f8fa] dark:bg-[#040810] text-[#071827] dark:text-slate-100 flex flex-col items-center justify-center gap-3 p-6">
+        <Loader2 size={28} className="animate-spin text-cyan-600 dark:text-[#0FFFFF]" />
+        <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Restoring rider session...</p>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} notice={authNotice} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#f5f8fa] dark:bg-[#040810] pb-24 text-[#071827] dark:text-slate-100">
       <div className="mx-auto min-h-screen max-w-md bg-white dark:bg-[#0d1629] shadow-xl flex flex-col justify-between border-x border-transparent dark:border-slate-800/60">
@@ -203,6 +241,14 @@ export default function Dispatch() {
               >
                 <span className={`h-2 w-2 rounded-full ${isOnline ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`}></span>
                 {isOnline ? "Online" : "Offline"}
+              </button>
+              <button
+                onClick={handleSignOut}
+                title="Sign Out"
+                className="p-1.5 rounded-full hover:bg-red-50 dark:hover:bg-red-950/50 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer transition-colors"
+                aria-label="Sign Out"
+              >
+                <LogOut size={15} />
               </button>
             </div>
           </header>
@@ -502,55 +548,28 @@ export default function Dispatch() {
                 </div>
               </section>
 
-              {/* Switch Rider for testing convenience */}
-              <section className="rounded-3xl border border-cyan-100 bg-cyan-50/30 p-4 space-y-2">
-                <p className="text-xs font-black text-cyan-900">Switch Test Profile</p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() =>
-                      handleSwitchRider("rider@savi.app", {
-                        name: "Daniel Okafor",
-                        phone: "+234 801 234 5678",
-                        email: "rider@savi.app",
-                        vehicleType: "Motorcycle (Bike)",
-                        plateNumber: "LAG-123-AA",
-                        rating: "4.9",
-                        totalDeliveries: 324,
-                        todayEarnings: "₦14,500",
-                        bankName: "Access Bank PLC",
-                        accountNumber: "0123456789",
-                        hub: "Savi Laundry Hub — Ikeja",
-                      })
-                    }
-                    className={`flex-1 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
-                      currentRider.name.includes("Daniel") ? "bg-[#0FFFFF] text-[#071827] shadow-sm" : "bg-white text-slate-600 border border-slate-200"
-                    }`}
-                  >
-                    Daniel (Bike)
-                  </button>
-                  <button
-                    onClick={() =>
-                      handleSwitchRider("tunde@savi.app", {
-                        name: "Tunde Bakare",
-                        phone: "+234 802 345 6789",
-                        email: "tunde@savi.app",
-                        vehicleType: "Delivery Van",
-                        plateNumber: "LAG-456-BB",
-                        rating: "4.8",
-                        totalDeliveries: 198,
-                        todayEarnings: "₦22,000",
-                        bankName: "Zenith Bank",
-                        accountNumber: "2233445566",
-                        hub: "Savi Laundry Hub — Ikeja",
-                      })
-                    }
-                    className={`flex-1 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
-                      currentRider.name.includes("Tunde") ? "bg-[#0FFFFF] text-[#071827] shadow-sm" : "bg-white text-slate-600 border border-slate-200"
-                    }`}
-                  >
-                    Tunde (Van)
-                  </button>
-                </div>
+              {/* Account & Sign Out */}
+              <section className="rounded-3xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-[#121e36] p-5 shadow-sm space-y-3">
+                <h3 className="font-black text-xs uppercase tracking-wider text-slate-400">Signed-In Account</h3>
+                {currentRider.email && (
+                  <div className="flex justify-between items-center text-xs py-1 border-b border-slate-50 dark:border-slate-800">
+                    <span className="text-slate-500">Email</span>
+                    <span className="font-bold">{currentRider.email}</span>
+                  </div>
+                )}
+                {currentRider.phone && (
+                  <div className="flex justify-between items-center text-xs py-1">
+                    <span className="text-slate-500">Phone</span>
+                    <span className="font-bold">{currentRider.phone}</span>
+                  </div>
+                )}
+                <button
+                  onClick={handleSignOut}
+                  className="w-full mt-2 flex items-center justify-center gap-2 rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 py-3 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
+                >
+                  <LogOut size={15} />
+                  <span>Sign Out</span>
+                </button>
               </section>
             </main>
           )}

@@ -10,7 +10,9 @@ import {
   CreditCard,
   ExternalLink,
   KeyRound,
+  Loader2,
   Lock,
+  LogOut,
   Plus,
   RefreshCw,
   Search,
@@ -23,7 +25,8 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, API_URL, AUTH_EXPIRED_EVENT, AuthUser, logout, restoreSession } from "../lib/api";
+import { AuthScreen } from "../components/auth-screen";
 import { ThemeToggle } from "../components/theme-toggle";
 
 interface BusinessOwner {
@@ -81,6 +84,9 @@ const nav = [
 ] as const;
 
 export default function SuperAdmin() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>("Platform");
   const [healthStatus, setHealthStatus] = useState<{ status: string; database: string } | null>(null);
   const [businesses, setBusinesses] = useState<BusinessItem[]>([]);
@@ -119,7 +125,7 @@ export default function SuperAdmin() {
     setRefreshing(true);
     try {
       // 1. Health check
-      const health = await fetch("http://localhost:8080/health")
+      const health = await fetch(`${API_URL}/health`)
         .then((r) => r.json())
         .catch(() => ({ status: "offline", database: "disconnected" }));
       setHealthStatus(health);
@@ -150,10 +156,45 @@ export default function SuperAdmin() {
   };
 
   useEffect(() => {
+    let active = true;
+    restoreSession().then((user) => {
+      if (!active) return;
+      setAuthUser(user);
+      setAuthChecking(false);
+    });
+    const onExpired = () => {
+      setAuthUser(null);
+      setAuthNotice("Your administrator session expired. Please sign in again.");
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
     loadData();
     const timer = setInterval(loadData, 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [authUser]);
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setAuthNotice(null);
+    setAuthUser(user);
+    setLoading(true);
+    showToast(`Signed in as ${user.fullName || user.email || "Administrator"}`);
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setAuthUser(null);
+    setBusinesses([]);
+    setUsers([]);
+    setProviders([]);
+    setAuthNotice(null);
+  };
 
   // Action: Toggle Provider Enabled/Disabled
   const handleToggleProvider = async (provider: PaymentProvider) => {
@@ -224,6 +265,19 @@ export default function SuperAdmin() {
     if (userRoleFilter !== "All" && u.userType !== userRoleFilter) return false;
     return true;
   });
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#050914] text-slate-900 dark:text-white flex flex-col items-center justify-center gap-3 p-6">
+        <Loader2 size={28} className="animate-spin text-cyan-600 dark:text-[#0FFFFF]" />
+        <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Restoring admin session...</p>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} notice={authNotice} />;
+  }
 
   return (
     <div className="sa-shell min-h-screen bg-background text-foreground lg:flex">
@@ -301,6 +355,25 @@ export default function SuperAdmin() {
             <span>Dispatch App (3004)</span>
             <ExternalLink size={12} className="text-slate-400 dark:text-slate-500" />
           </a>
+        </div>
+
+        {/* Signed-in Admin & Sign Out */}
+        <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
+          <div className="rounded-xl bg-slate-50 dark:bg-[#121c33] p-3">
+            <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+              {authUser.fullName || "Platform Admin"}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+              {authUser.email || authUser.phone || "Admin"}
+            </p>
+          </div>
+          <button
+            onClick={handleSignOut}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 py-2.5 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
+          >
+            <LogOut size={14} />
+            <span>Sign Out</span>
+          </button>
         </div>
       </aside>
 

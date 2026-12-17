@@ -30,6 +30,8 @@ import {
   Inbox,
   Layers,
   LayoutDashboard,
+  Loader2,
+  LogOut,
   MapPin,
   Menu,
   MoreHorizontal,
@@ -56,7 +58,8 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, AUTH_EXPIRED_EVENT, AuthUser, logout, restoreSession } from "../lib/api";
+import { AuthScreen } from "../components/auth-screen";
 import { ThemeToggle } from "../components/theme-toggle";
 import {
   WashingMachineIllustration,
@@ -180,6 +183,9 @@ const businessNav = [
 ] as const;
 
 export default function Business() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>("Dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [showBalance, setShowBalance] = useState(true);
@@ -390,10 +396,48 @@ export default function Business() {
   };
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 3000);
-    return () => clearInterval(interval);
+    let active = true;
+    restoreSession().then((user) => {
+      if (!active) return;
+      setAuthUser(user);
+      setAuthChecking(false);
+    });
+    const onExpired = () => {
+      setAuthUser(null);
+      setAuthNotice("Your operator session expired. Please sign in again.");
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => {
+      active = false;
+      window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+    fetchData();
+    const interval = setInterval(fetchData, 5000);
+    return () => clearInterval(interval);
+  }, [authUser]);
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setAuthNotice(null);
+    setAuthUser(user);
+    setLoading(true);
+    showToast(`Signed in as ${user.fullName || user.email || "Operator"}`);
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setShowProfileDropdown(false);
+    setMobileNavOpen(false);
+    setAuthUser(null);
+    setOrders([]);
+    setRiders([]);
+    setCustomers([]);
+    setBranches([]);
+    setAuthNotice(null);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -704,6 +748,19 @@ export default function Business() {
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#080F1D] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col items-center justify-center gap-3 p-6">
+        <Loader2 size={28} className="animate-spin text-[#0284C7] dark:text-[#0FFFFF]" />
+        <p className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">Restoring operator session...</p>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} notice={authNotice} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#080F1D] text-[#0F172A] dark:text-[#F8FAFC] lg:flex overflow-x-hidden">
       {/* Toast Alert */}
@@ -953,6 +1010,14 @@ export default function Business() {
               {sidebarCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
               {!sidebarCollapsed && <span>Collapse</span>}
             </button>
+            <button
+              onClick={handleSignOut}
+              title="Sign Out"
+              className={`flex w-full items-center ${sidebarCollapsed ? "justify-center" : "gap-3 px-3"} py-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer`}
+            >
+              <LogOut size={16} />
+              {!sidebarCollapsed && <span>Sign Out</span>}
+            </button>
           </div>
         </div>
       </aside>
@@ -1024,11 +1089,13 @@ export default function Business() {
                   className="flex items-center gap-2.5 pl-2.5 border-l border-[#E2E8F0] dark:border-[#243247] cursor-pointer hover:opacity-90 transition-opacity"
                 >
                   <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#0284C7] to-[#0FFFFF] flex items-center justify-center text-[#07131F] font-black text-xs ring-2 ring-white dark:ring-[#111C2D] shadow-xs">
-                    FW
+                    {(authUser.fullName || authUser.email || "OP").slice(0, 2).toUpperCase()}
                   </div>
                   <div className="hidden sm:block text-left">
-                    <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">FreshWash Laundry</p>
-                    <p className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8]">Business Operator</p>
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
+                      {authUser.fullName || authUser.email || "Business Operator"}
+                    </p>
+                    <p className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8]">{authUser.userType}</p>
                   </div>
                   <ChevronDown size={14} className="text-[#64748B] dark:text-[#94A3B8]" />
                 </button>
@@ -1036,8 +1103,12 @@ export default function Business() {
                 {showProfileDropdown && (
                   <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] p-3 shadow-2xl space-y-2 text-xs">
                     <div className="p-2 rounded-xl bg-[#F8FAFC] dark:bg-[#080F1D]">
-                      <p className="font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">FreshWash Laundry Hub</p>
-                      <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8]">ID: BIZ-LAG-00412 • {selectedBranchName}</p>
+                      <p className="font-extrabold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {authUser.fullName || "Business Operator"}
+                      </p>
+                      <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                        {authUser.email || authUser.phone || authUser.userType} • {selectedBranchName}
+                      </p>
                     </div>
                     <div className="space-y-1">
                       <button
@@ -1060,12 +1131,20 @@ export default function Business() {
                       </button>
                       <button
                         onClick={() => {
-                          showToast("Session refreshed. Role: Business Operator");
+                          fetchData();
+                          showToast(`Session refreshed. Role: ${authUser.userType}`);
                           setShowProfileDropdown(false);
                         }}
                         className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-[#16253A] text-cyan-600 dark:text-[#0FFFFF] font-bold cursor-pointer"
                       >
                         Refresh Operator State
+                      </button>
+                      <button
+                        onClick={handleSignOut}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 font-bold cursor-pointer flex items-center gap-2 border-t border-[#E2E8F0] dark:border-[#243247] mt-1 pt-2.5"
+                      >
+                        <LogOut size={14} />
+                        <span>Sign Out</span>
                       </button>
                     </div>
                   </div>
@@ -2866,7 +2945,7 @@ export default function Business() {
                 <p className="font-black text-slate-700">Customer Details</p>
                 <p className="font-bold text-sm">{selectedOrder.customer?.user?.fullName || "John Customer"}</p>
                 <p className="text-slate-500">{selectedOrder.customer?.user?.phone || "08012345678"}</p>
-                <p className="text-slate-500">{selectedOrder.customer?.user?.email || "john@customer.com"}</p>
+                <p className="text-slate-500">{selectedOrder.customer?.user?.email || "No email on file"}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
