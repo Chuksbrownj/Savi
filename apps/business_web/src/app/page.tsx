@@ -302,9 +302,66 @@ export default function Business() {
     },
   ]);
 
-  // Reports state
+  // Reports state & live analytics
   const [reportDateRange, setReportDateRange] = useState<"7days" | "30days" | "quarter">("30days");
   const [bookingFilter, setBookingFilter] = useState<string>("All");
+  const [reportData, setReportData] = useState<{
+    ordersByStatus: { status: string; count: number }[];
+    revenue: { amount: number; transactions: number; currency: string };
+    topServices: { laundryServiceId: string; name: string; quantity: number; lineTotal: number }[];
+  } | null>(null);
+
+  // Live Laundry Queue, Staff, Dispatch Tracking & Notifications state
+  const [laundryQueue, setLaundryQueue] = useState<
+    {
+      id: string;
+      orderNumber: string;
+      status: string;
+      isExpress: boolean;
+      customer?: { fullName?: string; phone?: string };
+      items?: { id: string; quantity: number; unit: string; service?: { name: string } }[];
+      operationLogs?: { id: string; stage: string; notes?: string | null; createdAt: string; actor?: { fullName?: string } }[];
+    }[]
+  >([]);
+  const [laundryNoteInputs, setLaundryNoteInputs] = useState<Record<string, string>>({});
+  const [staffList, setStaffList] = useState<
+    {
+      id: string;
+      branchId: string;
+      branchName?: string;
+      roleName?: string;
+      employeeCode?: string;
+      isActive: boolean;
+      user: { id: string; fullName: string; email: string; phone: string; isActive: boolean };
+    }[]
+  >([]);
+  const [newStaffForm, setNewStaffForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    password: "",
+    branchId: "",
+    employeeCode: "",
+  });
+  const [creatingStaff, setCreatingStaff] = useState(false);
+  const [activeTrackingTasks, setActiveTrackingTasks] = useState<
+    {
+      taskId: string;
+      orderId: string;
+      orderNumber: string;
+      type: string;
+      status: string;
+      riderName: string;
+      lat: number | null;
+      lng: number | null;
+      capturedAt: string | null;
+    }[]
+  >([]);
+  const [reassignRiderByTask, setReassignRiderByTask] = useState<Record<string, string>>({});
+  const [notifications, setNotifications] = useState<
+    { id: string; title: string; body: string; category: string; isRead: boolean; createdAt: string }[]
+  >([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -387,11 +444,65 @@ export default function Business() {
       const branchRes = await api<{ branches: Branch[] }>("/api/v1/business/management/branches").catch(() => ({ branches: [] }));
       if (branchRes && branchRes.branches) {
         setBranches(branchRes.branches);
+        if (branchRes.branches[0]?.id) {
+          setNewStaffForm((prev) => (prev.branchId ? prev : { ...prev, branchId: branchRes.branches[0].id }));
+        }
+      }
+
+      const [laundryRes, staffRes, trackingRes, settlementsRes, notifRes] = await Promise.all([
+        api<{ orders: any[] }>("/api/v1/business/laundry/orders").catch(() => null),
+        api<{ staff: any[] }>("/api/v1/business/management/staff").catch(() => null),
+        api<{ items: any[] }>("/api/v1/business/dispatch/tracking?limit=50").catch(() => null),
+        api<{ settlements: any[] }>("/api/v1/business/management/settlements").catch(() => null),
+        api<{ notifications: any[]; unreadCount: number }>("/api/v1/notifications?limit=25").catch(() => null),
+      ]);
+
+      if (laundryRes?.orders) setLaundryQueue(laundryRes.orders);
+      if (staffRes?.staff) setStaffList(staffRes.staff);
+      if (trackingRes?.items) setActiveTrackingTasks(trackingRes.items);
+      if (settlementsRes?.settlements) {
+        setSettlements(
+          settlementsRes.settlements.map((s) => ({
+            id: s.id,
+            riderId: s.riderId,
+            riderName: s.riderName || "Dispatch Rider",
+            totalJobs: s.totalJobs || 0,
+            totalAmount: Number(s.totalAmount || 0),
+            status: s.status || "Pending",
+            period: `${new Date(s.periodStart).toLocaleDateString()} - ${new Date(s.periodEnd).toLocaleDateString()}`,
+            paidAt: s.paidAt ? new Date(s.paidAt).toLocaleDateString() : null,
+            reference: s.reference || "Pending ref",
+          }))
+        );
+      }
+      if (notifRes?.notifications) {
+        setNotifications(notifRes.notifications);
+        setUnreadNotificationsCount(
+          typeof notifRes.unreadCount === "number"
+            ? notifRes.unreadCount
+            : notifRes.notifications.filter((n) => !n.isRead).length
+        );
       }
     } catch (err) {
       console.warn("Using offline dashboard fallback:", (err as Error).message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchReports = async (range: "7days" | "30days" | "quarter" = reportDateRange) => {
+    try {
+      const days = range === "7days" ? 7 : range === "quarter" ? 90 : 30;
+      const to = new Date().toISOString();
+      const from = new Date(Date.now() - days * 86400000).toISOString();
+      const rep = await api<{
+        ordersByStatus: { status: string; count: number }[];
+        revenue: { amount: number; transactions: number; currency: string };
+        topServices: { laundryServiceId: string; name: string; quantity: number; lineTotal: number }[];
+      }>(`/api/v1/business/management/reports?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+      if (rep) setReportData(rep);
+    } catch {
+      // ignore transient report fetch failures
     }
   };
 
@@ -416,9 +527,15 @@ export default function Business() {
   useEffect(() => {
     if (!authUser) return;
     fetchData();
+    fetchReports(reportDateRange);
     const interval = setInterval(fetchData, 5000);
     return () => clearInterval(interval);
   }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    fetchReports(reportDateRange);
+  }, [authUser, reportDateRange]);
 
   const handleAuthenticated = (user: AuthUser) => {
     setAuthNotice(null);
@@ -579,10 +696,10 @@ export default function Business() {
     }
   };
 
-  // Action: Advance Laundry Stage
+  // Action: Advance Laundry Stage (uses auditable /api/v1/business/laundry/orders/{id}/advance)
   const handleAdvanceStage = async (orderId: string, currentStatus: string) => {
     setActionLoading(orderId);
-    let nextStage = "Washing";
+    let nextStage = "Sorting";
     if (currentStatus === "LaundryReceived") nextStage = "Sorting";
     else if (currentStatus === "Sorting") nextStage = "Washing";
     else if (currentStatus === "Washing") nextStage = "Drying";
@@ -590,18 +707,157 @@ export default function Business() {
     else if (currentStatus === "Ironing") nextStage = "Packaging";
     else if (currentStatus === "Packaging") nextStage = "ReadyForDelivery";
 
+    const note = (laundryNoteInputs[orderId] || "").trim() || `Advanced to ${nextStage} stage`;
     try {
-      await api(`/api/v1/orders/${orderId}/transition`, {
+      await api(`/api/v1/business/laundry/orders/${orderId}/advance`, {
         method: "POST",
-        body: JSON.stringify({ to: nextStage, notes: `Advanced to ${nextStage} stage` }),
+        body: JSON.stringify({ to: nextStage, notes: note }),
       });
-      showToast(`Order advanced to ${nextStage}`);
+      setLaundryNoteInputs((prev) => ({ ...prev, [orderId]: "" }));
+      showToast(`Order advanced to ${nextStage} (logged in audit trail)`);
       await fetchData();
     } catch (err) {
       alert("Error advancing stage: " + (err as Error).message);
     } finally {
       setActionLoading(null);
     }
+  };
+
+  // Action: Add Laundry Operational Note
+  const handleAddLaundryNote = async (orderId: string) => {
+    const notes = (laundryNoteInputs[orderId] || "").trim();
+    if (!notes) {
+      showToast("Enter an operational note first.");
+      return;
+    }
+    setActionLoading(`note-${orderId}`);
+    try {
+      await api(`/api/v1/business/laundry/orders/${orderId}/notes`, {
+        method: "POST",
+        body: JSON.stringify({ notes }),
+      });
+      setLaundryNoteInputs((prev) => ({ ...prev, [orderId]: "" }));
+      showToast("Operational note logged!");
+      await fetchData();
+    } catch (err) {
+      alert("Error saving note: " + (err as Error).message);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  // Action: Reassign Active Dispatch Task
+  const handleReassignTask = async (taskId: string) => {
+    const nextRiderId = reassignRiderByTask[taskId] || riders.find((r) => r.availability === "Online")?.id;
+    if (!nextRiderId) {
+      alert("Select an online rider to reassign this task.");
+      return;
+    }
+    setActionLoading(`reassign-${taskId}`);
+    try {
+      await api(`/api/v1/business/dispatch/tasks/${taskId}/reassign`, {
+        method: "POST",
+        body: JSON.stringify({ riderId: nextRiderId }),
+      });
+      showToast("Dispatch task reassigned!");
+      await fetchData();
+    } catch (err) {
+      alert("Error reassigning task: " + (err as Error).message);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  // Action: Cancel Active Dispatch Task
+  const handleCancelDispatchTask = async (taskId: string) => {
+    setActionLoading(`cancel-${taskId}`);
+    try {
+      await api(`/api/v1/business/dispatch/tasks/${taskId}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Cancelled by business operator" }),
+      });
+      showToast("Dispatch task cancelled and order returned to queue.");
+      await fetchData();
+    } catch (err) {
+      alert("Error cancelling task: " + (err as Error).message);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  // Action: Create Staff Member
+  const handleCreateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const branchId = newStaffForm.branchId || branches[0]?.id || "";
+    if (!branchId) {
+      alert("Please create or select a branch first.");
+      return;
+    }
+    setCreatingStaff(true);
+    try {
+      await api("/api/v1/business/management/staff", {
+        method: "POST",
+        body: JSON.stringify({
+          branchId,
+          fullName: newStaffForm.fullName.trim(),
+          email: newStaffForm.email.trim().toLowerCase(),
+          phone: newStaffForm.phone.trim(),
+          password: newStaffForm.password,
+          employeeCode: newStaffForm.employeeCode.trim(),
+        }),
+      });
+      showToast(`Staff member ${newStaffForm.fullName} added!`);
+      setNewStaffForm({ fullName: "", email: "", phone: "", password: "", branchId, employeeCode: "" });
+      await fetchData();
+    } catch (err) {
+      alert("Error adding staff member: " + (err as Error).message);
+    } finally {
+      setCreatingStaff(false);
+    }
+  };
+
+  // Action: Mark Notifications Read
+  const handleMarkAllBusinessNotificationsRead = async () => {
+    try {
+      await api("/api/v1/notifications", { method: "PATCH" });
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadNotificationsCount(0);
+      showToast("All notifications marked as read");
+    } catch (err) {
+      showToast((err as Error).message || "Could not update notifications");
+    }
+  };
+
+  const handleMarkSingleBusinessNotificationRead = async (id: string) => {
+    try {
+      await api(`/api/v1/notifications/${id}`, { method: "PATCH" });
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      setUnreadNotificationsCount((c) => Math.max(0, c - 1));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleExportReportCsv = () => {
+    const rows = [
+      ["Metric", "Value"],
+      ["Period", reportDateRange],
+      ["Paid Revenue (NGN)", String(reportData?.revenue?.amount ?? metrics.revenue ?? 0)],
+      ["Paid Transactions", String(reportData?.revenue?.transactions ?? 0)],
+      ["Total Orders (Pipeline)", String(orders.length)],
+      [],
+      ["Service", "Quantity", "Revenue (NGN)"],
+      ...(reportData?.topServices || []).map((s) => [s.name, String(s.quantity), String(s.lineTotal)]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `savi-report-${reportDateRange}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Analytics CSV exported!");
   };
 
   // Action: Complete Order
@@ -1069,9 +1325,11 @@ export default function Business() {
                 className="relative p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#243247] bg-white dark:bg-[#111C2D] text-[#64748B] dark:text-[#94A3B8] hover:bg-slate-50 dark:hover:bg-[#16253A] transition-colors cursor-pointer"
               >
                 <Bell size={16} />
-                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[9px] font-black text-white ring-2 ring-white dark:ring-[#080F1D]">
-                  1
-                </span>
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-black text-white ring-2 ring-white dark:ring-[#080F1D]">
+                    {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
+                  </span>
+                )}
               </button>
 
               <button
@@ -1851,6 +2109,88 @@ export default function Business() {
                 </div>
               </div>
 
+              {/* Auditable Laundry Processing Queue (/api/v1/business/laundry/orders) */}
+              {laundryQueue.length > 0 && (
+                <div className="rounded-3xl border border-cyan-200/80 dark:border-[#243247] bg-white dark:bg-[#102334] p-5 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-black text-[#0F172A] dark:text-[#F8FAFC]">
+                        Laundry Floor Processing Queue ({laundryQueue.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                        Sequential stage progression (Sorting → Washing → Drying → Ironing → Packaging → Ready) with staff audit logs
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {laundryQueue.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-2xl border border-slate-200/80 dark:border-[#243247] bg-slate-50/70 dark:bg-[#0B1422] p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-mono font-black text-sm">{item.orderNumber}</span>
+                            <span className="ml-2 text-slate-500 dark:text-slate-400">
+                              {item.customer?.fullName || "Customer"}
+                            </span>
+                          </div>
+                          <span className="rounded-full bg-[#0FFFFF]/20 px-2.5 py-0.5 text-[10px] font-black text-cyan-800 dark:text-[#0FFFFF]">
+                            {item.status}
+                          </span>
+                        </div>
+                        {item.items && item.items.length > 0 && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {item.items.map((gi) => `${gi.quantity}× ${gi.service?.name || "Service"}`).join(" • ")}
+                          </p>
+                        )}
+                        {item.operationLogs && item.operationLogs.length > 0 && (
+                          <div className="rounded-xl bg-white dark:bg-[#111C2D] p-2.5 space-y-1 text-[11px]">
+                            <p className="font-bold text-slate-500 text-[10px] uppercase">Latest Operational Log</p>
+                            <p className="font-semibold">
+                              [{item.operationLogs[0].stage}] {item.operationLogs[0].notes || "Stage updated"}
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              By {item.operationLogs[0].actor?.fullName || "Staff"} •{" "}
+                              {new Date(item.operationLogs[0].createdAt).toLocaleString()}
+                            </p>
+                          </div>
+                        )}
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={laundryNoteInputs[item.id] || ""}
+                            onChange={(e) =>
+                              setLaundryNoteInputs((prev) => ({ ...prev, [item.id]: e.target.value }))
+                            }
+                            placeholder="Add floor note (e.g. stain treated, delicate press)..."
+                            className="flex-1 rounded-xl border border-slate-200 dark:border-[#243247] bg-white dark:bg-[#111C2D] px-3 py-2 text-[11px] outline-none focus:border-[#0FFFFF]"
+                          />
+                          <button
+                            type="button"
+                            disabled={actionLoading === `note-${item.id}`}
+                            onClick={() => handleAddLaundryNote(item.id)}
+                            className="rounded-xl border border-slate-200 dark:border-[#243247] bg-white dark:bg-[#111C2D] px-3 py-2 text-[11px] font-bold hover:border-[#0FFFFF] cursor-pointer"
+                          >
+                            Log Note
+                          </button>
+                          {item.status !== "ReadyForDelivery" && (
+                            <button
+                              type="button"
+                              disabled={actionLoading === item.id}
+                              onClick={() => handleAdvanceStage(item.id, item.status)}
+                              className="rounded-xl bg-[#0FFFFF] px-3 py-2 text-[11px] font-black text-[#07131F] hover:brightness-105 disabled:opacity-60 cursor-pointer"
+                            >
+                              Advance →
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Order Controls */}
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex gap-2 overflow-x-auto pb-1">
@@ -2045,6 +2385,89 @@ export default function Business() {
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Active Dispatch Tasks & Live GPS Tracking (/api/v1/business/dispatch/tracking) */}
+              <div className="rounded-3xl border border-slate-200/80 dark:border-[#243247] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
+                <div>
+                  <h3 className="font-black text-base text-[#0F172A] dark:text-[#F8FAFC]">
+                    Active Dispatch Tasks & Live Rider Telemetry ({activeTrackingTasks.length})
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Monitor active pickup/delivery legs, latest GPS coordinates, reassign riders, or cancel uncompleted tasks.
+                  </p>
+                </div>
+
+                {activeTrackingTasks.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-4 text-center border border-dashed border-slate-200 dark:border-[#243247] rounded-2xl">
+                    No active dispatch tasks right now. Assign a rider from the Orders tab to see live tracking here.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {activeTrackingTasks.map((t) => (
+                      <div
+                        key={t.taskId}
+                        className="rounded-2xl border border-slate-200/80 dark:border-[#243247] bg-slate-50/70 dark:bg-[#0B1422] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono font-black text-sm">{t.orderNumber}</span>
+                            <span className="rounded-full bg-cyan-100 dark:bg-cyan-950 px-2.5 py-0.5 text-[10px] font-black text-cyan-800 dark:text-[#0FFFFF]">
+                              {t.type} • {t.status}
+                            </span>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300 font-semibold">
+                            Rider: {t.riderName}
+                          </p>
+                          <p className="text-[11px] font-mono text-slate-400">
+                            {t.lat != null && t.lng != null
+                              ? `GPS: ${t.lat.toFixed(5)}, ${t.lng.toFixed(5)}${t.capturedAt ? ` • Pinged ${new Date(t.capturedAt).toLocaleTimeString()}` : ""}`
+                              : "Awaiting live GPS ping from rider"}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(t.status === "Assigned" || t.status === "Rejected") && riders.some((r) => r.availability === "Online") && (
+                            <>
+                              <select
+                                value={reassignRiderByTask[t.taskId] || ""}
+                                onChange={(e) =>
+                                  setReassignRiderByTask((prev) => ({ ...prev, [t.taskId]: e.target.value }))
+                                }
+                                className="rounded-xl border border-slate-200 dark:border-[#243247] bg-white dark:bg-[#111C2D] px-2.5 py-2 text-[11px] font-bold outline-none"
+                              >
+                                <option value="">Select online rider...</option>
+                                {riders
+                                  .filter((r) => r.availability === "Online")
+                                  .map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                      {r.firstName} {r.lastName}
+                                    </option>
+                                  ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={actionLoading === `reassign-${t.taskId}`}
+                                onClick={() => handleReassignTask(t.taskId)}
+                                className="rounded-xl bg-[#0FFFFF] px-3 py-2 text-[11px] font-black text-[#07131F] hover:brightness-105 cursor-pointer"
+                              >
+                                Reassign
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={actionLoading === `cancel-${t.taskId}`}
+                            onClick={() => handleCancelDispatchTask(t.taskId)}
+                            className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 px-3 py-2 text-[11px] font-bold text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50 cursor-pointer"
+                          >
+                            Cancel Task
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -2712,7 +3135,7 @@ export default function Business() {
                     ))}
                   </div>
                   <button
-                    onClick={() => showToast("Exporting comprehensive laundry analytics CSV...")}
+                    onClick={handleExportReportCsv}
                     className="rounded-xl bg-[#0FFFFF] text-[#07131F] px-4 py-2 text-xs font-black hover:opacity-90 cursor-pointer shadow-xs"
                   >
                     Export CSV
@@ -2720,80 +3143,251 @@ export default function Business() {
                 </div>
               </div>
 
-              {/* 4 Analytical KPI Cards */}
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Gross Turnover</span>
-                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">₦2,450,800</p>
-                  <p className="mt-1 text-[10px] text-emerald-600 font-bold">+18.4% vs previous period</p>
-                </div>
+              {/* 4 Live Analytical KPI Cards (/api/v1/business/management/reports) */}
+              {(() => {
+                const liveRev = reportData?.revenue?.amount ?? metrics.revenue ?? 0;
+                const liveTxs = reportData?.revenue?.transactions ?? 0;
+                const statusRows = reportData?.ordersByStatus ?? [];
+                const completedInPeriod =
+                  statusRows.find((r) => r.status === "Completed")?.count ??
+                  orders.filter((o) => o.status === "Completed").length;
+                const totalInPeriod = statusRows.reduce((acc, r) => acc + r.count, 0) || orders.length;
+                const aov = liveTxs > 0 ? Math.round(liveRev / liveTxs) : 0;
+                const topServices = reportData?.topServices ?? [];
+                const topRevSum = topServices.reduce((acc, s) => acc + (s.lineTotal || 0), 0);
 
-                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Total Completed Orders</span>
-                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">142 Orders</p>
-                  <p className="mt-1 text-[10px] text-emerald-600 font-bold">98.6% on-time turnaround</p>
-                </div>
+                return (
+                  <>
+                    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                      <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Paid Revenue ({reportDateRange})</span>
+                        <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">
+                          ₦{liveRev.toLocaleString()}
+                        </p>
+                        <p className="mt-1 text-[10px] text-emerald-600 font-bold">{liveTxs} verified payments</p>
+                      </div>
 
-                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Average Order Value (AOV)</span>
-                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">₦17,250</p>
-                  <p className="mt-1 text-[10px] text-cyan-600 font-bold">₦2,150 avg delivery fee</p>
-                </div>
+                      <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Orders in Period</span>
+                        <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">{totalInPeriod} Orders</p>
+                        <p className="mt-1 text-[10px] text-emerald-600 font-bold">{completedInPeriod} completed</p>
+                      </div>
 
-                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Average Cycle Time</span>
-                  <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">4.2 Hours</p>
-                  <p className="mt-1 text-[10px] text-slate-400">Pickup to Clean Delivery</p>
-                </div>
-              </div>
+                      <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Average Payment (AOV)</span>
+                        <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">₦{aov.toLocaleString()}</p>
+                        <p className="mt-1 text-[10px] text-cyan-600 font-bold">Currency: {reportData?.revenue?.currency || "NGN"}</p>
+                      </div>
 
-              {/* Service Breakdown & Weekly Distribution */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
-                  <h3 className="font-black text-sm text-[#102235] dark:text-[#F4FBFF]">Service Volume & Revenue Share</h3>
-                  <div className="space-y-3">
-                    {[
-                      { name: "Wash & Fold (Everyday)", percent: 58, revenue: "₦1,421,400", color: "bg-[#0FFFFF]" },
-                      { name: "Dry Cleaning & Delicates", percent: 28, revenue: "₦686,200", color: "bg-blue-600" },
-                      { name: "Iron Only & Pressing", percent: 14, revenue: "₦343,200", color: "bg-purple-600" },
-                    ].map((s) => (
-                      <div key={s.name} className="space-y-1 text-xs">
-                        <div className="flex justify-between font-bold text-[#102235] dark:text-[#F4FBFF]">
-                          <span>{s.name}</span>
-                          <span>{s.revenue} ({s.percent}%)</span>
-                        </div>
-                        <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-[#07131F] overflow-hidden">
-                          <div className={`h-full ${s.color} rounded-full`} style={{ width: `${s.percent}%` }} />
+                      <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-xs">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-[#A8BBC9]">Pending Settlements</span>
+                        <p className="mt-2 text-2xl font-black text-[#102235] dark:text-[#F4FBFF]">
+                          ₦{(metrics.pendingSettlements || 0).toLocaleString()}
+                        </p>
+                        <p className="mt-1 text-[10px] text-slate-400">{metrics.riders || riders.length} active riders</p>
+                      </div>
+                    </div>
+
+                    {/* Service Breakdown & Rider Fleet Performance */}
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                      <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
+                        <h3 className="font-black text-sm text-[#102235] dark:text-[#F4FBFF]">Top Services by Volume & Revenue</h3>
+                        {topServices.length === 0 ? (
+                          <p className="text-xs text-slate-400 py-4 text-center">No order item data recorded in this period yet.</p>
+                        ) : (
+                          <div className="space-y-3">
+                            {topServices.map((s, idx) => {
+                              const pct = topRevSum > 0 ? Math.round((s.lineTotal / topRevSum) * 100) : 0;
+                              const colors = ["bg-[#0FFFFF]", "bg-blue-600", "bg-purple-600", "bg-emerald-500"];
+                              return (
+                                <div key={s.laundryServiceId} className="space-y-1 text-xs">
+                                  <div className="flex justify-between font-bold text-[#102235] dark:text-[#F4FBFF]">
+                                    <span>{s.name} ({s.quantity} items)</span>
+                                    <span>₦{s.lineTotal.toLocaleString()} ({pct}%)</span>
+                                  </div>
+                                  <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-[#07131F] overflow-hidden">
+                                    <div className={`h-full ${colors[idx % colors.length]} rounded-full`} style={{ width: `${pct}%` }} />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
+                        <h3 className="font-black text-sm text-[#102235] dark:text-[#F4FBFF]">Rider Fleet Delivery Performance</h3>
+                        <div className="space-y-3 text-xs">
+                          {riders.length === 0 ? (
+                            <p className="text-xs text-slate-400 py-4 text-center">No active riders on file yet.</p>
+                          ) : (
+                            riders.map((r) => (
+                              <div key={r.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-[#07131F] border border-slate-100 dark:border-[#284457]">
+                                <div className="flex items-center gap-3">
+                                  <div className="grid h-9 w-9 place-items-center rounded-xl bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-[#0FFFFF] font-black">
+                                    {r.firstName ? r.firstName.charAt(0) : "R"}
+                                  </div>
+                                  <div>
+                                    <p className="font-bold text-[#102235] dark:text-[#F4FBFF]">{r.firstName} {r.lastName}</p>
+                                    <p className="text-[10px] text-slate-400">{r.totalDeliveries} Completed Deliveries</p>
+                                  </div>
+                                </div>
+                                <div className="text-right">
+                                  <span className="font-black text-[#102235] dark:text-[#F4FBFF]">{r.rating} ★</span>
+                                  <span className="block text-[10px] text-emerald-600 font-bold">{r.availability}</span>
+                                </div>
+                              </div>
+                            ))
+                          )}
                         </div>
                       </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
-                  <h3 className="font-black text-sm text-[#102235] dark:text-[#F4FBFF]">Rider Fleet Delivery Performance</h3>
-                  <div className="space-y-3 text-xs">
-                    {riders.map((r) => (
-                      <div key={r.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-[#07131F] border border-slate-100 dark:border-[#284457]">
-                        <div className="flex items-center gap-3">
-                          <div className="grid h-9 w-9 place-items-center rounded-xl bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-[#0FFFFF] font-black">
-                            {r.firstName ? r.firstName.charAt(0) : "R"}
-                          </div>
-                          <div>
-                            <p className="font-bold text-[#102235] dark:text-[#F4FBFF]">{r.firstName} {r.lastName}</p>
-                            <p className="text-[10px] text-slate-400">{r.totalDeliveries} Completed Deliveries</p>
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <span className="font-black text-[#102235] dark:text-[#F4FBFF]">{r.rating} ★</span>
-                          <span className="block text-[10px] text-emerald-600 font-bold">{r.availability}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
+          )}
+
+          {/* TAB: STAFF MANAGEMENT (/api/v1/business/management/staff) */}
+          {activeTab === "Staff Management" && (
+            <section className="space-y-6">
+              <div>
+                <h2 className="font-black text-xl text-[#0F172A] dark:text-[#F8FAFC]">Staff Directory & Role Access</h2>
+                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                  Manage laundry operators and branch staff authenticated via Savi RBAC.
+                </p>
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-3">
+                {/* Add Staff Form */}
+                <div className="rounded-3xl border border-slate-200/80 dark:border-[#243247] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
+                  <h3 className="font-black text-sm">Add Staff Member</h3>
+                  <form onSubmit={handleCreateStaff} className="space-y-3 text-xs">
+                    <div>
+                      <label className="font-bold block mb-1">Full Name</label>
+                      <input
+                        required
+                        minLength={2}
+                        value={newStaffForm.fullName}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, fullName: e.target.value })}
+                        placeholder="e.g. Chinedu Eze"
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#243247] bg-slate-50 dark:bg-[#0B1422] px-3 py-2.5 outline-none focus:border-[#0FFFFF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Work Email</label>
+                      <input
+                        required
+                        type="email"
+                        value={newStaffForm.email}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, email: e.target.value })}
+                        placeholder="staff@yourlaundry.com"
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#243247] bg-slate-50 dark:bg-[#0B1422] px-3 py-2.5 outline-none focus:border-[#0FFFFF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Phone Number</label>
+                      <input
+                        value={newStaffForm.phone}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, phone: e.target.value })}
+                        placeholder="+234 801 234 5678"
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#243247] bg-slate-50 dark:bg-[#0B1422] px-3 py-2.5 outline-none focus:border-[#0FFFFF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Assigned Branch</label>
+                      <select
+                        required
+                        value={newStaffForm.branchId}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, branchId: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#243247] bg-slate-50 dark:bg-[#0B1422] px-3 py-2.5 outline-none focus:border-[#0FFFFF]"
+                      >
+                        <option value="">Select branch...</option>
+                        {branches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Employee Code (optional)</label>
+                      <input
+                        value={newStaffForm.employeeCode}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, employeeCode: e.target.value })}
+                        placeholder="e.g. STF-004"
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#243247] bg-slate-50 dark:bg-[#0B1422] px-3 py-2.5 outline-none focus:border-[#0FFFFF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1">Initial Password (8+ chars)</label>
+                      <input
+                        required
+                        type="password"
+                        minLength={8}
+                        value={newStaffForm.password}
+                        onChange={(e) => setNewStaffForm({ ...newStaffForm, password: e.target.value })}
+                        placeholder="At least 8 characters"
+                        className="w-full rounded-xl border border-slate-200 dark:border-[#243247] bg-slate-50 dark:bg-[#0B1422] px-3 py-2.5 outline-none focus:border-[#0FFFFF]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={creatingStaff}
+                      className="w-full rounded-xl bg-[#0FFFFF] py-3 font-black text-[#07131F] hover:brightness-105 disabled:opacity-60 cursor-pointer"
+                    >
+                      {creatingStaff ? "Creating Staff Account..." : "Create Staff Member"}
+                    </button>
+                  </form>
+                </div>
+
+                {/* Staff Table */}
+                <div className="lg:col-span-2 rounded-3xl border border-slate-200/80 dark:border-[#243247] bg-white dark:bg-[#102334] p-6 shadow-xs space-y-4">
+                  <h3 className="font-black text-sm">Active Team ({staffList.length})</h3>
+                  {staffList.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-8 text-center border border-dashed border-slate-200 dark:border-[#243247] rounded-2xl">
+                      No staff profiles created yet. Use the form to invite laundry floor operators.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {staffList.map((s) => (
+                        <div
+                          key={s.id}
+                          className="rounded-2xl border border-slate-100 dark:border-[#243247] bg-slate-50/70 dark:bg-[#0B1422] p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#0FFFFF]/20 text-cyan-700 dark:text-[#0FFFFF] font-black">
+                              {(s.user.fullName || s.user.email || "S").slice(0, 2).toUpperCase()}
+                            </div>
+                            <div>
+                              <p className="font-black text-sm">{s.user.fullName || s.user.email}</p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {s.user.email} {s.user.phone ? `• ${s.user.phone}` : ""}
+                              </p>
+                              <p className="text-[10px] text-slate-400 mt-0.5">
+                                {s.branchName || "Branch"} {s.employeeCode ? `• Code: ${s.employeeCode}` : ""}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-full bg-cyan-50 dark:bg-cyan-950/60 px-2.5 py-1 text-[10px] font-black text-cyan-700 dark:text-[#0FFFFF]">
+                              {s.roleName || "Staff"}
+                            </span>
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-[10px] font-black ${
+                                s.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-500"
+                              }`}
+                            >
+                              {s.isActive ? "Active" : "Inactive"}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
           )}
 
           {/* TAB: SETTINGS */}
@@ -3078,11 +3672,13 @@ export default function Business() {
         </div>
       )}
 
-      {/* Notifications Dropdown Panel */}
+      {/* Notifications Dropdown Panel (/api/v1/notifications) */}
       {showNotificationsDrawer && (
-        <div className="fixed top-20 right-8 z-50 w-80 rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-2xl space-y-4 text-[#102235] dark:text-[#F4FBFF]">
+        <div className="fixed top-20 right-8 z-50 w-80 max-h-[70vh] overflow-y-auto rounded-3xl border border-slate-200/80 dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-2xl space-y-4 text-[#102235] dark:text-[#F4FBFF]">
           <div className="flex items-center justify-between">
-            <h3 className="font-extrabold text-sm">Hub Notifications</h3>
+            <h3 className="font-extrabold text-sm">
+              Hub Notifications {unreadNotificationsCount > 0 ? `(${unreadNotificationsCount})` : ""}
+            </h3>
             <button
               onClick={() => setShowNotificationsDrawer(false)}
               className="rounded-full p-1 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
@@ -3090,27 +3686,40 @@ export default function Business() {
               <X size={16} />
             </button>
           </div>
-          <div className="space-y-2 text-xs">
-            <div className="rounded-xl bg-cyan-50/60 dark:bg-cyan-950/30 p-2.5 border border-cyan-200/50 dark:border-cyan-900/50">
-              <p className="font-bold text-cyan-900 dark:text-cyan-200">New Order Submitted</p>
-              <p className="text-slate-500 dark:text-slate-400 mt-0.5">Order #LDY-00123 requires pickup rider assignment.</p>
-              <span className="text-[10px] text-slate-400 mt-1 block">5 mins ago</span>
+          {notifications.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4 text-center">No notifications yet.</p>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {notifications.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    if (!n.isRead) handleMarkSingleBusinessNotificationRead(n.id);
+                  }}
+                  className={`w-full text-left rounded-xl p-2.5 border transition-colors cursor-pointer ${
+                    n.isRead
+                      ? "bg-slate-50 dark:bg-[#07131F] border-transparent opacity-75"
+                      : "bg-cyan-50/60 dark:bg-cyan-950/30 border-cyan-200/50 dark:border-cyan-900/50"
+                  }`}
+                >
+                  <p className="font-bold">{n.title}</p>
+                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">{n.body}</p>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    {new Date(n.createdAt).toLocaleString()}
+                  </span>
+                </button>
+              ))}
             </div>
-            <div className="rounded-xl bg-slate-50 dark:bg-[#07131F] p-2.5">
-              <p className="font-bold">Rider Availability</p>
-              <p className="text-slate-500 dark:text-slate-400 mt-0.5">Daniel Okafor changed status to Online in Ikeja Hub.</p>
-              <span className="text-[10px] text-slate-400 mt-1 block">15 mins ago</span>
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              showToast("All notifications marked as read");
-              setShowNotificationsDrawer(false);
-            }}
-            className="w-full text-center text-xs font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline cursor-pointer"
-          >
-            Mark all as read
-          </button>
+          )}
+          {unreadNotificationsCount > 0 && (
+            <button
+              onClick={handleMarkAllBusinessNotificationsRead}
+              className="w-full text-center text-xs font-bold text-cyan-600 dark:text-[#0FFFFF] hover:underline cursor-pointer"
+            >
+              Mark all as read
+            </button>
+          )}
         </div>
       )}
 

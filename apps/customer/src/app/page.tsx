@@ -145,12 +145,42 @@ export default function CustomerApp() {
   const [locatingUser, setLocatingUser] = useState(false);
   const [showMapPicker, setShowMapPicker] = useState(false);
 
-  // Notifications state
+  // Notifications state (backed by PostgreSQL /api/v1/notifications)
   const [showNotifications, setShowNotifications] = useState(false);
-  const [unreadNotifications, setUnreadNotifications] = useState([
-    { id: 1, title: "Order Picked Up", body: "Rider Daniel Okafor has picked up order #LDY-00123", time: "10m ago" },
-    { id: 2, title: "New Discount", body: "Get 20% off your next dry cleaning order with code SAVI20", time: "2h ago" },
-  ]);
+  const [notifications, setNotifications] = useState<
+    { id: string; title: string; body: string; category: string; isRead: boolean; createdAt: string }[]
+  >([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // Live order tracking, completion, rating, and support ticket state
+  const [orderTracking, setOrderTracking] = useState<{
+    orderId: string;
+    status: string;
+    liveLocation: {
+      lat: number;
+      lng: number;
+      accuracyMeters?: number | null;
+      capturedAt: string;
+      riderName: string;
+      vehicleType?: string;
+      plateNumber?: string;
+    } | null;
+    eta: { distanceKm: number; estimatedMinutes: number; method: string } | null;
+  } | null>(null);
+  const [orderDetailRider, setOrderDetailRider] = useState<{ fullName: string; phone: string } | null>(null);
+  const [completingOrder, setCompletingOrder] = useState(false);
+  const [ratingScore, setRatingScore] = useState(5);
+  const [ratingComment, setRatingComment] = useState("");
+  const [submittingRating, setSubmittingRating] = useState(false);
+  const [ratedOrderIds, setRatedOrderIds] = useState<Record<string, boolean>>({});
+  const [supportTickets, setSupportTickets] = useState<
+    { id: string; orderId?: string; subject: string; description: string; status: string; createdAt: string }[]
+  >([]);
+  const [supportSubject, setSupportSubject] = useState("");
+  const [supportDescription, setSupportDescription] = useState("");
+  const [supportOrderId, setSupportOrderId] = useState("");
+  const [submittingSupport, setSubmittingSupport] = useState(false);
+  const [aiHistory, setAiHistory] = useState<{ role: "user" | "model"; content: string }[]>([]);
 
   // Modal states for profile
   const [profileModal, setProfileModal] = useState<string | null>(null);
@@ -160,9 +190,9 @@ export default function CustomerApp() {
   const [addresses, setAddresses] = useState<{ id: string; label: string; address: string }[]>([]);
   const [newAddressInput, setNewAddressInput] = useState("");
   const [notificationSettings, setNotificationSettings] = useState({
-    push: true,
-    email: true,
-    sms: false,
+    InApp: true,
+    Email: true,
+    SMS: false,
   });
 
   // Rider contact modals
@@ -522,18 +552,238 @@ export default function CustomerApp() {
     };
   }, []);
 
+  const fetchNotifications = async () => {
+    try {
+      const data = await api<{
+        notifications: { id: string; title: string; body: string; category: string; isRead: boolean; createdAt: string }[];
+        unreadCount: number;
+      }>("/api/v1/notifications?limit=30");
+      if (data && Array.isArray(data.notifications)) {
+        setNotifications(data.notifications);
+        setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : data.notifications.filter((n) => !n.isRead).length);
+      }
+    } catch {
+      // ignore transient errors
+    }
+  };
+
+  const fetchNotificationPrefs = async () => {
+    try {
+      const data = await api<{ preferences: { category: string; channel: string; isOptedOut: boolean }[] }>(
+        "/api/v1/notifications/preferences"
+      );
+      if (data?.preferences) {
+        const next = { InApp: true, Email: true, SMS: false };
+        for (const p of data.preferences) {
+          if (p.category === "OrderStatus" && (p.channel === "InApp" || p.channel === "Email" || p.channel === "SMS")) {
+            next[p.channel] = !p.isOptedOut;
+          }
+        }
+        setNotificationSettings(next);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleNotificationChannel = async (channel: "InApp" | "Email" | "SMS") => {
+    const nextEnabled = !notificationSettings[channel];
+    setNotificationSettings((prev) => ({ ...prev, [channel]: nextEnabled }));
+    try {
+      await api("/api/v1/notifications/preferences", {
+        method: "PUT",
+        body: JSON.stringify({ category: "OrderStatus", channel, isOptedOut: !nextEnabled }),
+      });
+      showToast(`${channel} order updates ${nextEnabled ? "enabled" : "muted"}`);
+    } catch (err) {
+      setNotificationSettings((prev) => ({ ...prev, [channel]: !nextEnabled }));
+      showToast((err as Error).message || "Could not update preference");
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await api("/api/v1/notifications", { method: "PATCH" });
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+      showToast("All notifications marked as read");
+    } catch (err) {
+      showToast((err as Error).message || "Could not mark notifications read");
+    }
+  };
+
+  const handleMarkNotificationRead = async (id: string) => {
+    try {
+      await api(`/api/v1/notifications/${id}`, { method: "PATCH" });
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+    } catch {
+      // ignore
+    }
+  };
+
+  const fetchSupportTickets = async () => {
+    try {
+      const data = await api<{
+        tickets: { id: string; orderId?: string; subject: string; description: string; status: string; createdAt: string }[];
+      }>("/api/v1/customer/support");
+      if (data?.tickets) {
+        setSupportTickets(data.tickets);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCreateSupportTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (supportSubject.trim().length < 3 || supportDescription.trim().length < 10) {
+      showToast("Subject (3+ chars) and details (10+ chars) are required.");
+      return;
+    }
+    setSubmittingSupport(true);
+    try {
+      await api("/api/v1/customer/support", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: supportOrderId || "",
+          subject: supportSubject.trim(),
+          description: supportDescription.trim(),
+        }),
+      });
+      setSupportSubject("");
+      setSupportDescription("");
+      setSupportOrderId("");
+      showToast("Support ticket created!");
+      await fetchSupportTickets();
+    } catch (err) {
+      showToast((err as Error).message || "Could not create support ticket");
+    } finally {
+      setSubmittingSupport(false);
+    }
+  };
+
+  const handleCompleteOrder = async (order: OrderItem) => {
+    if (!order.dbId) return;
+    setCompletingOrder(true);
+    try {
+      await api(`/api/v1/orders/${order.dbId}/complete`, { method: "POST" });
+      showToast("Delivery confirmed! Order marked as Completed.");
+      await fetchLiveOrders();
+    } catch (err) {
+      showToast((err as Error).message || "Could not confirm delivery");
+    } finally {
+      setCompletingOrder(false);
+    }
+  };
+
+  const handleSubmitRating = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrder?.dbId) return;
+    setSubmittingRating(true);
+    try {
+      await api("/api/v1/customer/ratings", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: activeOrder.dbId,
+          score: ratingScore,
+          comment: ratingComment.trim(),
+        }),
+      });
+      setRatedOrderIds((prev) => ({ ...prev, [activeOrder.dbId!]: true }));
+      setRatingComment("");
+      showToast("Thank you for rating your Savi laundry experience!");
+    } catch (err) {
+      showToast((err as Error).message || "Could not submit rating");
+    } finally {
+      setSubmittingRating(false);
+    }
+  };
+
+  const handleAskAi = async (promptText: string) => {
+    const q = promptText.trim();
+    if (!q || aiLoading) return;
+    setAiLoading(true);
+    try {
+      const res = await api<{ reply: string }>("/api/v1/ai/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          message: `You are Savi Laundry Care Assistant in Nigeria. Give brief, practical garment/stain care advice for: ${q}`,
+          history: aiHistory.slice(-6),
+        }),
+      });
+      if (res?.reply) {
+        setAiAnswer(res.reply);
+        setAiHistory((prev) => [...prev.slice(-6), { role: "user", content: q }, { role: "model", content: res.reply }]);
+        setAiQuestion("");
+      }
+    } catch (err) {
+      const msg = (err as Error).message || "AI assistant is currently unavailable.";
+      setAiAnswer(
+        msg.includes("not configured")
+          ? "AI chat is not enabled yet on this server (GEMINI_API_KEY not configured). For tough stains like palm oil or wine, blot gently with cold water and book Dry Cleaning."
+          : `Could not reach AI assistant: ${msg}`
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!authUser) return;
     fetchProfile();
     fetchAddresses();
     fetchLiveServices();
     fetchLiveOrders();
+    fetchNotifications();
+    fetchNotificationPrefs();
+    fetchSupportTickets();
     const interval = setInterval(() => {
       fetchLiveOrders();
       fetchLiveServices();
+      fetchNotifications();
     }, 5000);
     return () => clearInterval(interval);
   }, [authUser]);
+
+  // Live order tracking & detail polling when viewing Track tab
+  useEffect(() => {
+    if (!authUser || tab !== "track" || !activeOrder?.dbId) {
+      setOrderTracking(null);
+      setOrderDetailRider(null);
+      return;
+    }
+    let cancelled = false;
+    const loadTracking = async () => {
+      try {
+        const [trackRes, detailRes] = await Promise.all([
+          api<any>(`/api/v1/orders/${activeOrder.dbId}/tracking`).catch(() => null),
+          api<{ order?: { dispatchTasks?: { rider?: { fullName?: string; phone?: string } }[] } }>(
+            `/api/v1/orders/${activeOrder.dbId}`
+          ).catch(() => null),
+        ]);
+        if (cancelled) return;
+        if (trackRes) setOrderTracking(trackRes);
+        const latestTask = detailRes?.order?.dispatchTasks?.[detailRes.order.dispatchTasks.length - 1];
+        if (latestTask?.rider?.fullName) {
+          setOrderDetailRider({
+            fullName: latestTask.rider.fullName,
+            phone: latestTask.rider.phone || "On file",
+          });
+        } else {
+          setOrderDetailRider(null);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    loadTracking();
+    const t = setInterval(loadTracking, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [authUser, tab, activeOrder?.dbId]);
 
   const handleAuthenticated = (user: AuthUser) => {
     setAuthNotice(null);
@@ -770,13 +1020,18 @@ export default function CustomerApp() {
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <button
-                onClick={() => setShowNotifications(!showNotifications)}
+                onClick={() => {
+                  setShowNotifications(!showNotifications);
+                  if (!showNotifications) fetchNotifications();
+                }}
                 className="relative rounded-full bg-[#F4F9FC] dark:bg-[#102334] p-2.5 hover:bg-slate-200 dark:hover:bg-[#162D40] transition-colors cursor-pointer text-[#102235] dark:text-[#F4FBFF] border border-[#DDEAF0] dark:border-[#284457]"
                 aria-label="Notifications"
               >
                 <Bell size={18} />
-                {unreadNotifications.length > 0 && (
-                  <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#0c1a29]" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-black text-white ring-2 ring-white dark:ring-[#0c1a29]">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
                 )}
               </button>
             </div>
@@ -785,19 +1040,18 @@ export default function CustomerApp() {
 
         {/* Notifications Dropdown Panel */}
         {showNotifications && (
-          <div className="absolute top-16 right-4 left-4 z-40 rounded-3xl border border-[#DDEAF0] dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-2xl space-y-4">
+          <div className="absolute top-16 right-4 left-4 z-40 rounded-3xl border border-[#DDEAF0] dark:border-[#284457] bg-white dark:bg-[#102334] p-5 shadow-2xl space-y-4 max-h-[70vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-sm text-[#102235] dark:text-[#F4FBFF]">Notifications</h3>
+              <h3 className="font-extrabold text-sm text-[#102235] dark:text-[#F4FBFF]">
+                Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
+              </h3>
               <div className="flex items-center gap-2">
-                {unreadNotifications.length > 0 && (
+                {unreadCount > 0 && (
                   <button
-                    onClick={() => {
-                      setUnreadNotifications([]);
-                      showToast("All notifications marked as read");
-                    }}
+                    onClick={handleMarkAllNotificationsRead}
                     className="text-[11px] font-bold text-[#0284C7] dark:text-[#0FFFFF] hover:underline cursor-pointer"
                   >
-                    Clear all
+                    Mark all read
                   </button>
                 )}
                 <button
@@ -808,16 +1062,32 @@ export default function CustomerApp() {
                 </button>
               </div>
             </div>
-            {unreadNotifications.length === 0 ? (
-              <p className="text-xs text-[#526579] dark:text-[#A8BBC9] py-3 text-center">No new notifications</p>
+            {notifications.length === 0 ? (
+              <p className="text-xs text-[#526579] dark:text-[#A8BBC9] py-3 text-center">No notifications yet</p>
             ) : (
-              <div className="space-y-3">
-                {unreadNotifications.map((n) => (
-                  <div key={n.id} className="rounded-2xl bg-[#F4F9FC] dark:bg-[#07131F] border border-[#DDEAF0] dark:border-[#284457] p-3 text-xs">
-                    <p className="font-bold text-[#102235] dark:text-[#F4FBFF]">{n.title}</p>
+              <div className="space-y-2.5">
+                {notifications.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => {
+                      if (!n.isRead) handleMarkNotificationRead(n.id);
+                    }}
+                    className={`w-full text-left rounded-2xl border p-3 text-xs transition-colors cursor-pointer ${
+                      n.isRead
+                        ? "bg-[#F4F9FC]/60 dark:bg-[#07131F]/60 border-[#DDEAF0] dark:border-[#284457] opacity-75"
+                        : "bg-[#F4F9FC] dark:bg-[#07131F] border-cyan-300 dark:border-[#0FFFFF]/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-[#102235] dark:text-[#F4FBFF]">{n.title}</p>
+                      {!n.isRead && <span className="h-2 w-2 rounded-full bg-[#0FFFFF] shrink-0" />}
+                    </div>
                     <p className="text-[#526579] dark:text-[#A8BBC9] mt-1">{n.body}</p>
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-2">{n.time}</p>
-                  </div>
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-2">
+                      {new Date(n.createdAt).toLocaleString()}
+                    </p>
+                  </button>
                 ))}
               </div>
             )}
@@ -1527,35 +1797,75 @@ export default function CustomerApp() {
                 )}
               </div>
 
+              {/* Live GPS Tracking & ETA (Privacy-Gated by Backend) */}
+              {orderTracking?.liveLocation ? (
+                <div className="rounded-3xl bg-gradient-to-br from-[#07131F] to-[#102334] p-5 text-white border border-[#0FFFFF]/40 space-y-3 shadow-md">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#0FFFFF] animate-pulse" />
+                      <p className="text-xs font-black text-[#0FFFFF] uppercase tracking-wider">Live Rider GPS</p>
+                    </div>
+                    {orderTracking.eta && (
+                      <span className="rounded-full bg-[#0FFFFF] px-2.5 py-0.5 text-[10px] font-black text-[#07131F]">
+                        ~{orderTracking.eta.estimatedMinutes} min ({orderTracking.eta.distanceKm} km)
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs space-y-1">
+                    <p className="font-bold">{orderTracking.liveLocation.riderName}</p>
+                    {(orderTracking.liveLocation.vehicleType || orderTracking.liveLocation.plateNumber) && (
+                      <p className="text-[11px] text-slate-300">
+                        {[orderTracking.liveLocation.vehicleType, orderTracking.liveLocation.plateNumber].filter(Boolean).join(" • ")}
+                      </p>
+                    )}
+                    <p className="text-[10px] font-mono text-slate-400">
+                      GPS: {orderTracking.liveLocation.lat.toFixed(5)}, {orderTracking.liveLocation.lng.toFixed(5)} • Updated{" "}
+                      {new Date(orderTracking.liveLocation.capturedAt).toLocaleTimeString()}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                (activeOrder.rawStatus === "PickupInProgress" || activeOrder.rawStatus === "OutForDelivery") && (
+                  <div className="rounded-2xl border border-cyan-200 dark:border-cyan-900/50 bg-cyan-50/60 dark:bg-cyan-950/20 p-3.5 text-xs text-slate-700 dark:text-slate-300 flex items-center gap-2.5">
+                    <Navigation size={15} className="text-cyan-600 dark:text-[#0FFFFF] shrink-0" />
+                    <span>Rider is in transit. Live GPS coordinates will appear here as soon as the rider pings location.</span>
+                  </div>
+                )
+              )}
+
               {/* Rider Card with Functional Call & Chat buttons */}
-              <div className="rounded-3xl bg-slate-50 p-5 border border-slate-100">
-                <p className="text-xs text-slate-500 font-bold mb-3">Assigned Dispatch Rider</p>
+              <div className="rounded-3xl bg-slate-50 dark:bg-[#102334] p-5 border border-slate-100 dark:border-[#284457]">
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-bold mb-3">Assigned Dispatch Rider</p>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="grid h-12 w-12 place-items-center rounded-full bg-[#0FFFFF] font-black text-slate-900">
-                      {activeOrder.rider.name
+                      {(orderTracking?.liveLocation?.riderName || orderDetailRider?.fullName || activeOrder.rider.name)
                         .split(" ")
                         .map((n) => n[0])
-                        .join("")}
+                        .join("")
+                        .slice(0, 2)
+                        .toUpperCase()}
                     </div>
                     <div>
-                      <p className="font-extrabold text-sm">{activeOrder.rider.name}</p>
+                      <p className="font-extrabold text-sm">
+                        {orderTracking?.liveLocation?.riderName || orderDetailRider?.fullName || activeOrder.rider.name}
+                      </p>
                       <p className="text-xs text-amber-500 font-medium">
-                        ★ {activeOrder.rider.rating} • {activeOrder.rider.rides} rides
+                        {orderDetailRider?.phone ? orderDetailRider.phone : `★ ${activeOrder.rider.rating} • ${activeOrder.rider.rides} rides`}
                       </p>
                     </div>
                   </div>
                   <div className="flex gap-2">
                     <button
                       onClick={() => setCallingRider(true)}
-                      className="grid h-10 w-10 place-items-center rounded-xl bg-white shadow-xs hover:bg-slate-100 cursor-pointer text-cyan-700"
+                      className="grid h-10 w-10 place-items-center rounded-xl bg-white dark:bg-[#07131F] shadow-xs hover:bg-slate-100 cursor-pointer text-cyan-700 dark:text-[#0FFFFF]"
                       title="Call Rider"
                     >
                       <Phone size={18} />
                     </button>
                     <button
                       onClick={() => setChattingRider(true)}
-                      className="grid h-10 w-10 place-items-center rounded-xl bg-white shadow-xs hover:bg-slate-100 cursor-pointer text-cyan-700"
+                      className="grid h-10 w-10 place-items-center rounded-xl bg-white dark:bg-[#07131F] shadow-xs hover:bg-slate-100 cursor-pointer text-cyan-700 dark:text-[#0FFFFF]"
                       title="Chat with Rider"
                     >
                       <MessageSquare size={18} />
@@ -1563,6 +1873,74 @@ export default function CustomerApp() {
                   </div>
                 </div>
               </div>
+
+              {/* Confirm Delivery Action (when Delivered) */}
+              {activeOrder.dbId && activeOrder.rawStatus === "Delivered" && (
+                <div className="rounded-3xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/30 p-5 space-y-3">
+                  <div>
+                    <p className="text-sm font-black text-emerald-900 dark:text-emerald-300">Order Delivered — Confirm Receipt</p>
+                    <p className="text-xs text-emerald-800 dark:text-emerald-400 mt-0.5">
+                      Received your clean laundry? Confirm delivery to complete this order and leave a rating.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={completingOrder}
+                    onClick={() => handleCompleteOrder(activeOrder)}
+                    className="w-full rounded-2xl bg-emerald-600 py-3 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {completingOrder ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
+                    <span>{completingOrder ? "Confirming..." : "Confirm Delivery & Complete Order"}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Customer Rating Form (when Completed) */}
+              {activeOrder.dbId && activeOrder.rawStatus === "Completed" && (
+                <div className="rounded-3xl border border-[#DDEAF0] dark:border-[#284457] bg-white dark:bg-[#102334] p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-black">Rate This Service</p>
+                    {ratedOrderIds[activeOrder.dbId] && (
+                      <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                        Submitted
+                      </span>
+                    )}
+                  </div>
+                  <form onSubmit={handleSubmitRating} className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRatingScore(star)}
+                          className="p-1 cursor-pointer transition-transform hover:scale-110"
+                          aria-label={`Rate ${star} stars`}
+                        >
+                          <Star
+                            size={24}
+                            className={star <= ratingScore ? "text-amber-400 fill-amber-400" : "text-slate-300 dark:text-slate-600"}
+                          />
+                        </button>
+                      ))}
+                      <span className="text-xs font-bold text-slate-500 ml-1">{ratingScore} / 5</span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={ratingComment}
+                      onChange={(e) => setRatingComment(e.target.value)}
+                      placeholder="Share feedback on garment quality or rider punctuality (optional)..."
+                      className="w-full rounded-xl border border-[#DDEAF0] dark:border-[#284457] bg-[#F4F9FC] dark:bg-[#07131F] p-3 text-xs outline-none focus:border-[#0FFFFF]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingRating}
+                      className="w-full rounded-xl bg-[#0FFFFF] py-2.5 text-xs font-black text-[#07131F] hover:brightness-105 disabled:opacity-60 cursor-pointer"
+                    >
+                      {submittingRating ? "Saving Rating..." : ratedOrderIds[activeOrder.dbId] ? "Update Rating" : "Submit Rating"}
+                    </button>
+                  </form>
+                </div>
+              )}
 
               {/* Cancel Order Action */}
               {activeOrder.currentStep <= 1 && activeOrder.status !== "Cancelled" && (
@@ -2042,9 +2420,9 @@ export default function CustomerApp() {
               </div>
               <div className="space-y-3">
                 {[
-                  { key: "push" as const, title: "Push Notifications", desc: "Live order updates on screen" },
-                  { key: "email" as const, title: "Email Receipts", desc: "Order confirmation invoices" },
-                  { key: "sms" as const, title: "SMS Updates", desc: "Pickup & delivery notifications" },
+                  { key: "InApp" as const, title: "In-App Notifications", desc: "Live order updates in Savi" },
+                  { key: "Email" as const, title: "Email Receipts", desc: "Order confirmation invoices" },
+                  { key: "SMS" as const, title: "SMS Updates", desc: "Pickup & delivery alerts" },
                 ].map((item) => (
                   <div key={item.key} className="flex items-center justify-between text-xs">
                     <div>
@@ -2052,12 +2430,7 @@ export default function CustomerApp() {
                       <p className="text-slate-400 text-[11px]">{item.desc}</p>
                     </div>
                     <button
-                      onClick={() =>
-                        setNotificationSettings((prev) => ({
-                          ...prev,
-                          [item.key]: !prev[item.key],
-                        }))
-                      }
+                      onClick={() => handleToggleNotificationChannel(item.key)}
                       className={`h-6 w-11 rounded-full transition-colors cursor-pointer relative p-0.5 ${
                         notificationSettings[item.key] ? "bg-[#0FFFFF]" : "bg-slate-200"
                       }`}
@@ -2072,10 +2445,7 @@ export default function CustomerApp() {
                 ))}
               </div>
               <button
-                onClick={() => {
-                  setProfileModal(null);
-                  showToast("Notification preferences updated!");
-                }}
+                onClick={() => setProfileModal(null)}
                 className="w-full rounded-xl bg-[#0FFFFF] py-3 text-xs font-bold text-slate-900 hover:opacity-90 cursor-pointer mt-2"
               >
                 Done
@@ -2114,11 +2484,12 @@ export default function CustomerApp() {
               <button
                 onClick={() => {
                   setProfileModal(null);
-                  showToast("Support ticket request sent!");
+                  setShowSupportModal(true);
+                  fetchSupportTickets();
                 }}
                 className="w-full rounded-xl bg-[#0FFFFF] py-3 text-xs font-bold text-slate-900 cursor-pointer"
               >
-                Request Callback
+                Open Support Ticket Center
               </button>
             </div>
           </div>
@@ -2182,10 +2553,10 @@ export default function CustomerApp() {
           }}
         />
 
-        {/* Support Modal */}
+        {/* Support Modal (Live /api/v1/customer/support tickets) */}
         {showSupportModal && (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#102334] border border-[#DDEAF0] dark:border-[#284457] p-6 space-y-4 shadow-2xl text-[#102235] dark:text-[#F4FBFF]">
+            <div className="w-full max-w-sm max-h-[88vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#102334] border border-[#DDEAF0] dark:border-[#284457] p-6 space-y-4 shadow-2xl text-[#102235] dark:text-[#F4FBFF]">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="grid h-8 w-8 place-items-center rounded-xl bg-amber-500/20 text-amber-500">
@@ -2201,41 +2572,79 @@ export default function CustomerApp() {
                 </button>
               </div>
 
-              <div className="space-y-2.5 text-xs">
-                <a
-                  href="tel:+23418007284"
-                  className="flex items-center justify-between p-3 rounded-2xl bg-[#F4F9FC] dark:bg-[#07131F] hover:border-[#0FFFFF] border border-transparent transition-all"
+              <form onSubmit={handleCreateSupportTicket} className="space-y-2.5 text-xs">
+                <p className="font-extrabold text-[11px] uppercase tracking-wider text-[#526579] dark:text-[#A8BBC9]">
+                  Submit a Support Ticket
+                </p>
+                {orders.some((o) => o.dbId) && (
+                  <select
+                    value={supportOrderId}
+                    onChange={(e) => setSupportOrderId(e.target.value)}
+                    className="w-full rounded-xl border border-[#DDEAF0] dark:border-[#284457] bg-[#F4F9FC] dark:bg-[#07131F] px-3 py-2 text-xs outline-none"
+                  >
+                    <option value="">General inquiry (no specific order)</option>
+                    {orders
+                      .filter((o) => o.dbId)
+                      .map((o) => (
+                        <option key={o.dbId} value={o.dbId}>
+                          Order {o.id} ({o.rawStatus || o.status})
+                        </option>
+                      ))}
+                  </select>
+                )}
+                <input
+                  required
+                  minLength={3}
+                  maxLength={120}
+                  value={supportSubject}
+                  onChange={(e) => setSupportSubject(e.target.value)}
+                  placeholder="Subject (e.g. Pickup time change)"
+                  className="w-full rounded-xl border border-[#DDEAF0] dark:border-[#284457] bg-[#F4F9FC] dark:bg-[#07131F] px-3 py-2.5 text-xs outline-none focus:border-[#0FFFFF]"
+                />
+                <textarea
+                  required
+                  minLength={10}
+                  maxLength={3000}
+                  rows={3}
+                  value={supportDescription}
+                  onChange={(e) => setSupportDescription(e.target.value)}
+                  placeholder="Describe how we can help (at least 10 characters)..."
+                  className="w-full rounded-xl border border-[#DDEAF0] dark:border-[#284457] bg-[#F4F9FC] dark:bg-[#07131F] px-3 py-2.5 text-xs outline-none focus:border-[#0FFFFF]"
+                />
+                <button
+                  type="submit"
+                  disabled={submittingSupport}
+                  className="w-full rounded-2xl bg-[#0FFFFF] py-3 text-xs font-black text-[#07131F] hover:opacity-95 disabled:opacity-60 transition-opacity cursor-pointer shadow-md"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <Phone size={16} className="text-[#0284C7] dark:text-[#0FFFFF]" />
-                    <div>
-                      <p className="font-extrabold text-[#102235] dark:text-[#F4FBFF]">Direct Hotline</p>
-                      <p className="text-[11px] text-[#526579] dark:text-[#A8BBC9]">+234 1 800 SAVI LAUNDRY</p>
-                    </div>
+                  {submittingSupport ? "Submitting Ticket..." : "Create Support Ticket"}
+                </button>
+              </form>
+
+              {supportTickets.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[#DDEAF0] dark:border-[#284457]">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#526579] dark:text-[#A8BBC9]">
+                    Your Tickets ({supportTickets.length})
+                  </p>
+                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                    {supportTickets.map((t) => (
+                      <div key={t.id} className="rounded-xl bg-[#F4F9FC] dark:bg-[#07131F] p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold truncate">{t.subject}</p>
+                          <span className="rounded-full bg-amber-100 dark:bg-amber-950/60 px-2 py-0.5 text-[9px] font-black text-amber-700 dark:text-amber-300 shrink-0">
+                            {t.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#526579] dark:text-[#A8BBC9] line-clamp-2">{t.description}</p>
+                      </div>
+                    ))}
                   </div>
-                  <span className="text-[10px] font-bold text-[#0284C7] dark:text-[#0FFFFF]">Call Now →</span>
-                </a>
-
-                <div className="p-3 rounded-2xl bg-[#F4F9FC] dark:bg-[#07131F]">
-                  <p className="font-extrabold text-[#102235] dark:text-[#F4FBFF]">Operating Hours</p>
-                  <p className="text-[11px] text-[#526579] dark:text-[#A8BBC9] mt-0.5">Mon – Sat: 7:00 AM – 8:00 PM</p>
                 </div>
+              )}
 
-                <div className="p-3 rounded-2xl bg-[#F4F9FC] dark:bg-[#07131F]">
-                  <p className="font-extrabold text-[#102235] dark:text-[#F4FBFF]">Email Support</p>
-                  <p className="text-[11px] text-[#526579] dark:text-[#A8BBC9] mt-0.5">support@savi-app.com</p>
-                </div>
+              <div className="pt-2 border-t border-[#DDEAF0] dark:border-[#284457] flex items-center justify-between text-[11px] text-[#526579] dark:text-[#A8BBC9]">
+                <span>Hotline: +234 1 800 SAVI</span>
+                <span>Mon–Sat 7AM–8PM</span>
               </div>
-
-              <button
-                onClick={() => {
-                  setShowSupportModal(false);
-                  showToast("Priority callback scheduled! An agent will call in 5 mins.");
-                }}
-                className="w-full rounded-2xl bg-[#0FFFFF] py-3 text-xs font-black text-[#07131F] hover:opacity-95 transition-opacity cursor-pointer shadow-md"
-              >
-                Request Priority Callback
-              </button>
             </div>
           </div>
         )}
@@ -2273,22 +2682,9 @@ export default function CustomerApp() {
                   ].map((topic) => (
                     <button
                       key={topic}
-                      onClick={() => {
-                        setAiLoading(true);
-                        setTimeout(() => {
-                          setAiLoading(false);
-                          if (topic.includes("oil")) {
-                            setAiAnswer("For oil/stew stains: Dab gently with dish soap or talc before washing. Hand it to our Wash & Fold team and mark 'Pre-treat stain'!");
-                          } else if (topic.includes("wine")) {
-                            setAiAnswer("For wine/coffee: Blot with cold water immediately. Do not use hot water. Our Dry Cleaning service uses enzymatic solvents for this.");
-                          } else if (topic.includes("Silk")) {
-                            setAiAnswer("Delicate fabrics like raw silk, organza, and embroidery require professional dry cleaning to preserve texture and prevent shrinkage.");
-                          } else {
-                            setAiAnswer("Always check care labels: Linen & cotton tolerate medium-high heat, while synthetics and blends require low heat and steam.");
-                          }
-                        }, 400);
-                      }}
-                      className="px-2.5 py-1 rounded-xl bg-[#F4F9FC] dark:bg-[#07131F] border border-[#DDEAF0] dark:border-[#284457] text-[10px] font-bold hover:border-[#0FFFFF] cursor-pointer"
+                      disabled={aiLoading}
+                      onClick={() => handleAskAi(topic)}
+                      className="px-2.5 py-1 rounded-xl bg-[#F4F9FC] dark:bg-[#07131F] border border-[#DDEAF0] dark:border-[#284457] text-[10px] font-bold hover:border-[#0FFFFF] disabled:opacity-60 cursor-pointer"
                     >
                       {topic}
                     </button>
@@ -2296,8 +2692,15 @@ export default function CustomerApp() {
                 </div>
               </div>
 
-              {aiAnswer && (
-                <div className="rounded-2xl bg-[#0FFFFF]/10 border border-[#0FFFFF]/30 p-3 text-xs leading-relaxed text-[#102235] dark:text-[#F4FBFF]">
+              {aiLoading && (
+                <div className="flex items-center gap-2 rounded-2xl bg-[#F4F9FC] dark:bg-[#07131F] p-3 text-xs text-[#526579] dark:text-[#A8BBC9]">
+                  <Loader2 size={14} className="animate-spin text-[#0284C7] dark:text-[#0FFFFF]" />
+                  <span>Asking Savi AI (Gemini)...</span>
+                </div>
+              )}
+
+              {aiAnswer && !aiLoading && (
+                <div className="rounded-2xl bg-[#0FFFFF]/10 border border-[#0FFFFF]/30 p-3 text-xs leading-relaxed text-[#102235] dark:text-[#F4FBFF] max-h-48 overflow-y-auto whitespace-pre-line">
                   <p className="font-black text-[11px] text-[#0284C7] dark:text-[#0FFFFF] mb-1">AI Recommendation:</p>
                   {aiAnswer}
                 </div>
@@ -2311,28 +2714,16 @@ export default function CustomerApp() {
                   className="flex-1 rounded-2xl bg-[#F4F9FC] dark:bg-[#07131F] border border-[#DDEAF0] dark:border-[#284457] px-3.5 py-2.5 text-xs outline-none focus:ring-2 focus:ring-[#0FFFFF]"
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && aiQuestion.trim()) {
-                      setAiLoading(true);
-                      setTimeout(() => {
-                        setAiLoading(false);
-                        setAiAnswer(`For "${aiQuestion}": Our certified laundry specialists will inspect the garment weave and handle it according to international fabric care standards.`);
-                        setAiQuestion("");
-                      }, 500);
+                      handleAskAi(aiQuestion);
                     }
                   }}
                 />
                 <button
                   disabled={!aiQuestion.trim() || aiLoading}
-                  onClick={() => {
-                    setAiLoading(true);
-                    setTimeout(() => {
-                      setAiLoading(false);
-                      setAiAnswer(`For "${aiQuestion}": Our certified laundry specialists will inspect the garment weave and handle it according to international fabric care standards.`);
-                      setAiQuestion("");
-                    }, 500);
-                  }}
+                  onClick={() => handleAskAi(aiQuestion)}
                   className="rounded-2xl bg-[#0FFFFF] px-3 text-[#07131F] font-bold disabled:opacity-50 cursor-pointer"
                 >
-                  <Send size={14} />
+                  {aiLoading ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                 </button>
               </div>
             </div>

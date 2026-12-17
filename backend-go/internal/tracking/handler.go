@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/Chuksbrownj/Savi/backend-go/internal/auth"
 	"github.com/Chuksbrownj/Savi/backend-go/internal/httpx"
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"strconv"
@@ -72,7 +73,10 @@ func (h *Handler) UpdateLocation(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) OrderTracking(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CurrentClaims(r)
-	id := r.PathValue("id")
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		id = r.PathValue("id")
+	}
 	var orderNo, status, mode string
 	var plat, plng, dlat, dlng *float64
 	err := h.db.QueryRow(r.Context(), `SELECT o."orderNumber",o.status::text,o."deliveryMode"::text,pa.lat,pa.lng,da.lat,da.lng FROM "Order" o JOIN "CustomerProfile" cp ON cp.id=o."customerId" JOIN "Address" pa ON pa.id=o."pickupAddressId" JOIN "Address" da ON da.id=o."deliveryAddressId" WHERE o.id=$1 AND cp."userId"=$2 AND o."deletedAt" IS NULL`, id, c.Subject).Scan(&orderNo, &status, &mode, &plat, &plng, &dlat, &dlng)
@@ -91,7 +95,7 @@ func (h *Handler) OrderTracking(w http.ResponseWriter, r *http.Request) {
 		var accuracy *float64
 		var captured time.Time
 		var riderName, vehicleType, plate string
-		e := h.db.QueryRow(r.Context(), `SELECT p.lat,p.lng,p."accuracyMeters",p."capturedAt",u."firstName"||' '||u."lastName",COALESCE(v.type,''),COALESCE(v."plateNumber",'') FROM "DispatchTask" dt JOIN "DispatchRiderProfile" dr ON dr.id=dt."riderId" JOIN "User" u ON u.id=dr."userId" LEFT JOIN "Vehicle" v ON v.id=dr."vehicleId" JOIN LATERAL (SELECT * FROM "RiderLocationPing" rp WHERE rp."dispatchTaskId"=dt.id ORDER BY rp."capturedAt" DESC LIMIT 1) p ON true WHERE dt."orderId"=$1 AND dt.type::text=$2 AND dt.status::text IN ('Accepted','InProgress','Completed') ORDER BY dt."createdAt" DESC LIMIT 1`, id, typ).Scan(&lat, &lng, &accuracy, &captured, &riderName, &vehicleType, &plate)
+		e := h.db.QueryRow(r.Context(), `SELECT p.lat,p.lng,p."accuracyMeters",p."capturedAt",COALESCE(u."fullName",COALESCE(u."email",'Dispatch Rider')),COALESCE(v.type,''),COALESCE(v."plateNumber",'') FROM "DispatchTask" dt JOIN "DispatchRiderProfile" dr ON dr.id=dt."riderId" JOIN "User" u ON u.id=dr."userId" LEFT JOIN "Vehicle" v ON v.id=dr."vehicleId" JOIN LATERAL (SELECT * FROM "RiderLocationPing" rp WHERE rp."dispatchTaskId"=dt.id ORDER BY rp."capturedAt" DESC LIMIT 1) p ON true WHERE dt."orderId"=$1 AND dt.type::text=$2 AND dt.status::text IN ('Accepted','InProgress','Completed') ORDER BY dt."createdAt" DESC LIMIT 1`, id, typ).Scan(&lat, &lng, &accuracy, &captured, &riderName, &vehicleType, &plate)
 		if e == nil && time.Since(captured) <= 15*time.Minute {
 			resp["liveLocation"] = map[string]any{"lat": lat, "lng": lng, "accuracyMeters": accuracy, "capturedAt": captured, "riderName": riderName, "vehicleType": vehicleType, "plateNumber": plate}
 			var targetLat, targetLng *float64
@@ -122,7 +126,7 @@ func (h *Handler) BusinessTracking(w http.ResponseWriter, r *http.Request) {
 	if x, _ := strconv.Atoi(r.URL.Query().Get("limit")); x > 0 && x <= 100 {
 		limit = x
 	}
-	rows, err := h.db.Query(r.Context(), `SELECT dt.id,dt."orderId",o."orderNumber",dt.type::text,dt.status::text,u."firstName"||' '||u."lastName",dr."currentLat",dr."currentLng",p."capturedAt" FROM "DispatchTask" dt JOIN "Order" o ON o.id=dt."orderId" JOIN "Business" b ON b.id=dt."businessId" LEFT JOIN "StaffProfile" sp ON sp."businessId"=b.id AND sp."userId"=$1 AND sp."isActive"=true LEFT JOIN "DispatchRiderProfile" dr ON dr.id=dt."riderId" LEFT JOIN "User" u ON u.id=dr."userId" LEFT JOIN LATERAL (SELECT "capturedAt" FROM "RiderLocationPing" rp WHERE rp."dispatchTaskId"=dt.id ORDER BY "capturedAt" DESC LIMIT 1) p ON true WHERE (b."ownerUserId"=$1 OR sp."userId" IS NOT NULL OR $2='Admin') AND dt.status::text IN ('Pending','Accepted','InProgress') ORDER BY dt."updatedAt" DESC LIMIT $3`, c.Subject, c.UserType, limit)
+	rows, err := h.db.Query(r.Context(), `SELECT dt.id,dt."orderId",o."orderNumber",dt.type::text,dt.status::text,COALESCE(u."fullName",COALESCE(u."email",'Dispatch Rider')),dr."currentLat",dr."currentLng",p."capturedAt" FROM "DispatchTask" dt JOIN "Order" o ON o.id=dt."orderId" JOIN "Business" b ON b.id=dt."businessId" LEFT JOIN "StaffProfile" sp ON sp."businessId"=b.id AND sp."userId"=$1 AND sp."isActive"=true LEFT JOIN "DispatchRiderProfile" dr ON dr.id=dt."riderId" LEFT JOIN "User" u ON u.id=dr."userId" LEFT JOIN LATERAL (SELECT "capturedAt" FROM "RiderLocationPing" rp WHERE rp."dispatchTaskId"=dt.id ORDER BY "capturedAt" DESC LIMIT 1) p ON true WHERE (b."ownerUserId"=$1 OR sp."userId" IS NOT NULL OR $2='Admin') AND dt.status::text IN ('Pending','Assigned','Accepted','InProgress') ORDER BY dt."updatedAt" DESC LIMIT $3`, c.Subject, c.UserType, limit)
 	if err != nil {
 		httpx.Error(w, 500, "Could not load tracking")
 		return

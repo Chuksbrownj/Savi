@@ -85,7 +85,7 @@ func (h *Handler) Services(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		q := `SELECT s."id",s."businessId",s."name",COALESCE(s."description",''),s."isActive",p."id",p."unit",p."basePrice"::text,p."expressSurchargePercent"::text,p."currency" FROM "LaundryService" s LEFT JOIN "Pricing" p ON p."laundryServiceId"=s."id" AND p."deletedAt" IS NULL WHERE s."deletedAt" IS NULL`
+		q := `SELECT s."id",s."businessId",s."name",COALESCE(s."description",''),s."isActive",COALESCE(p."id",''),COALESCE(p."unit",'PerItem'),COALESCE(p."basePrice"::text,'0'),COALESCE(p."expressSurchargePercent"::text,'0'),COALESCE(p."currency",'NGN') FROM "LaundryService" s LEFT JOIN "Pricing" p ON p."laundryServiceId"=s."id" AND p."deletedAt" IS NULL WHERE s."deletedAt" IS NULL`
 		args := []any{}
 		if !admin {
 			q += ` AND s."businessId"=$1`
@@ -294,7 +294,7 @@ func (h *Handler) Staff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		q := `SELECT sp."id",sp."businessId",sp."branchId",sp."roleId",sp."employeeCode",sp."isActive",u."id",COALESCE(u."fullName",''),COALESCE(u."email",''),COALESCE(u."phone",''),u."isActive" FROM "StaffProfile" sp JOIN "User" u ON u."id"=sp."userId"`
+		q := `SELECT sp."id",sp."businessId",sp."branchId",sp."roleId",COALESCE(sp."employeeCode",''),sp."isActive",u."id",COALESCE(u."fullName",''),COALESCE(u."email",''),COALESCE(u."phone",''),u."isActive",COALESCE(r."name",'Staff'),COALESCE(br."name",'') FROM "StaffProfile" sp JOIN "User" u ON u."id"=sp."userId" LEFT JOIN "Role" r ON r."id"=sp."roleId" LEFT JOIN "Branch" br ON br."id"=sp."branchId"`
 		args := []any{}
 		if !admin {
 			q += ` WHERE sp."businessId"=$1`
@@ -311,10 +311,10 @@ func (h *Handler) Staff(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		out := []map[string]any{}
 		for rows.Next() {
-			var sid, bid, branch, role, code, uid, n, e1, p string
+			var sid, bid, branch, role, code, uid, n, e1, p, roleName, branchName string
 			var active, ua bool
-			if rows.Scan(&sid, &bid, &branch, &role, &code, &active, &uid, &n, &e1, &p, &ua) == nil {
-				out = append(out, map[string]any{"id": sid, "businessId": bid, "branchId": branch, "roleId": role, "employeeCode": code, "isActive": active, "user": map[string]any{"id": uid, "fullName": n, "email": e1, "phone": p, "isActive": ua}})
+			if rows.Scan(&sid, &bid, &branch, &role, &code, &active, &uid, &n, &e1, &p, &ua, &roleName, &branchName) == nil {
+				out = append(out, map[string]any{"id": sid, "businessId": bid, "branchId": branch, "branchName": branchName, "roleId": role, "roleName": roleName, "employeeCode": code, "isActive": active, "user": map[string]any{"id": uid, "fullName": n, "email": e1, "phone": p, "isActive": ua}})
 			}
 		}
 		httpx.JSON(w, 200, map[string]any{"staff": out})
@@ -347,10 +347,21 @@ func (h *Handler) Staff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	roleID := strings.TrimSpace(b.RoleID)
+	if roleID == "" {
+		_ = tx.QueryRow(r.Context(), `SELECT "id" FROM "Role" WHERE "name"='Staff' LIMIT 1`).Scan(&roleID)
+		if roleID == "" {
+			e = tx.QueryRow(r.Context(), `INSERT INTO "Role" ("id","name","description","isSystemRole","createdAt","updatedAt") VALUES(gen_random_uuid(),'Staff','Laundry operations staff',true,now(),now()) RETURNING "id"`).Scan(&roleID)
+			if e != nil {
+				httpx.Error(w, 500, "Could not resolve staff role")
+				return
+			}
+		}
+	}
 	var uid, sid string
 	e = tx.QueryRow(r.Context(), `INSERT INTO "User" ("id","fullName","email","phone","passwordHash","userType","createdAt","updatedAt") VALUES(gen_random_uuid(),$1,lower($2),NULLIF($3,''),$4,'Staff',now(),now()) RETURNING "id"`, b.FullName, b.Email, b.Phone, hash).Scan(&uid)
 	if e == nil {
-		e = tx.QueryRow(r.Context(), `INSERT INTO "StaffProfile" ("id","userId","businessId","branchId","roleId","employeeCode","createdAt","updatedAt") VALUES(gen_random_uuid(),$1,$2,$3,$4,NULLIF($5,''),now(),now()) RETURNING "id"`, uid, bid, b.BranchID, b.RoleID, b.EmployeeCode).Scan(&sid)
+		e = tx.QueryRow(r.Context(), `INSERT INTO "StaffProfile" ("id","userId","businessId","branchId","roleId","employeeCode","createdAt","updatedAt") VALUES(gen_random_uuid(),$1,$2,$3,$4,NULLIF($5,''),now(),now()) RETURNING "id"`, uid, bid, b.BranchID, roleID, b.EmployeeCode).Scan(&sid)
 	}
 	if e != nil {
 		if strings.Contains(e.Error(), "unique") {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
+  Bell,
   Bike,
   BriefcaseBusiness,
   Building2,
@@ -23,10 +24,12 @@ import {
   Star,
   Truck,
   UserRound,
+  X,
 } from "lucide-react";
 import { api, AUTH_EXPIRED_EVENT, AuthUser, logout, restoreSession } from "../lib/api";
 import { AuthScreen } from "../components/auth-screen";
 import { ThemeToggle } from "../components/theme-toggle";
+import { calculateRoute } from "../lib/openmapx-routing";
 
 interface Job {
   id: string;
@@ -34,8 +37,14 @@ interface Job {
   type: string;
   status: string;
   assignedAt: string;
+  completedAt?: string | null;
   orderNumber: string;
   orderStatus: string;
+  customerName?: string;
+  customerPhone?: string;
+  address?: string;
+  targetLat?: number | null;
+  targetLng?: number | null;
 }
 
 export default function Dispatch() {
@@ -47,6 +56,19 @@ export default function Dispatch() {
   const [completedJobs, setCompletedJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+
+  // Live GPS publisher, proof-of-handoff, route ETA, and notifications state
+  const [gpsSharing, setGpsSharing] = useState(true);
+  const [gpsStatus, setGpsStatus] = useState<string>("Waiting for active job");
+  const [lastCoords, setLastCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
+  const [routeSummary, setRouteSummary] = useState<string | null>(null);
+  const [proofRecipient, setProofRecipient] = useState("");
+  const [proofNotes, setProofNotes] = useState("");
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<
+    { id: string; title: string; body: string; isRead: boolean; createdAt: string }[]
+  >([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   // Rider Profile State (hydrated from authenticated session)
   const [isOnline, setIsOnline] = useState(true);
@@ -117,10 +139,74 @@ export default function Dispatch() {
     };
   }, []);
 
+  const fetchNotifications = async () => {
+    try {
+      const data = await api<{
+        notifications: { id: string; title: string; body: string; isRead: boolean; createdAt: string }[];
+        unreadCount: number;
+      }>("/api/v1/notifications?limit=20");
+      if (data?.notifications) {
+        setNotifications(data.notifications);
+        setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : data.notifications.filter((n) => !n.isRead).length);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await api("/api/v1/notifications", { method: "PATCH" });
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+    } catch {
+      // ignore
+    }
+  };
+
+  const publishLocationPing = async (taskId: string) => {
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      setGpsStatus("Browser geolocation unavailable");
+      return;
+    }
+    setGpsStatus("Acquiring GPS fix...");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude, accuracy, heading, speed } = pos.coords;
+        setLastCoords({ lat: latitude, lng: longitude, accuracy });
+        try {
+          await api("/api/v1/dispatch/location", {
+            method: "POST",
+            body: JSON.stringify({
+              dispatchTaskId: taskId,
+              lat: latitude,
+              lng: longitude,
+              accuracyMeters: typeof accuracy === "number" ? Math.min(accuracy, 4999) : null,
+              heading: typeof heading === "number" && !Number.isNaN(heading) ? heading : null,
+              speedMps: typeof speed === "number" && !Number.isNaN(speed) ? speed : null,
+              capturedAt: new Date().toISOString(),
+            }),
+          });
+          setGpsStatus(`Live GPS sent (${new Date().toLocaleTimeString()})`);
+        } catch (err) {
+          setGpsStatus(`GPS upload failed: ${(err as Error).message}`);
+        }
+      },
+      (err) => {
+        setGpsStatus(`GPS unavailable (${err.message})`);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+  };
+
   useEffect(() => {
     if (!authUser) return;
     fetchJobs();
-    const interval = setInterval(fetchJobs, 5000);
+    fetchNotifications();
+    const interval = setInterval(() => {
+      fetchJobs();
+      fetchNotifications();
+    }, 5000);
     return () => clearInterval(interval);
   }, [authUser]);
 
@@ -146,6 +232,52 @@ export default function Dispatch() {
   };
 
   const activeJob = jobs[0];
+
+  // Auto-publish GPS pings every 15s while an Accepted/InProgress job is active
+  useEffect(() => {
+    if (!authUser || !gpsSharing || !activeJob || (activeJob.status !== "Accepted" && activeJob.status !== "InProgress")) {
+      return;
+    }
+    publishLocationPing(activeJob.id);
+    const timer = setInterval(() => publishLocationPing(activeJob.id), 15000);
+    return () => clearInterval(timer);
+  }, [authUser, gpsSharing, activeJob?.id, activeJob?.status]);
+
+  // Estimate live motorcycle route distance/ETA when coordinates are available
+  useEffect(() => {
+    if (!lastCoords || activeJob?.targetLat == null || activeJob?.targetLng == null) {
+      setRouteSummary(null);
+      return;
+    }
+    let cancelled = false;
+    calculateRoute(
+      { lat: lastCoords.lat, lng: lastCoords.lng },
+      { lat: activeJob.targetLat, lng: activeJob.targetLng },
+      "motorcycle"
+    ).then((res) => {
+      if (!cancelled) setRouteSummary(res.summary);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lastCoords?.lat, lastCoords?.lng, activeJob?.targetLat, activeJob?.targetLng]);
+
+  // Rider action: Reject task
+  const handleRejectJob = async () => {
+    if (!activeJob) return;
+    setActionLoading(true);
+    try {
+      await api(`/api/v1/dispatch/jobs/${activeJob.id}/action`, {
+        method: "POST",
+        body: JSON.stringify({ action: "reject", reason: "Rider unable to take this assignment right now" }),
+      });
+      await fetchJobs();
+    } catch (err) {
+      alert("Error rejecting job: " + (err as Error).message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   // Rider action: Accept task
   const handleAcceptJob = async () => {
@@ -181,22 +313,31 @@ export default function Dispatch() {
     }
   };
 
-  // Rider action: Complete Task (Pickup or Delivery)
+  // Rider action: Complete Task (Pickup or Delivery) with custom Proof of Handoff
   const handleCompleteTask = async () => {
     if (!activeJob) return;
+    const isDelivery = activeJob.type === "Delivery";
+    const recipient = proofRecipient.trim() || (isDelivery ? activeJob.customerName || "Customer" : "Laundromat Intake Staff");
+    const notes =
+      proofNotes.trim() ||
+      (isDelivery ? "Package delivered safely to customer." : "Laundry items delivered to facility.");
+
     setActionLoading(true);
     try {
-      const isDelivery = activeJob.type === "Delivery";
       await api(`/api/v1/dispatch/jobs/${activeJob.id}/action`, {
         method: "POST",
         body: JSON.stringify({
           action: "complete",
           proof: {
-            recipientName: isDelivery ? "Customer" : "Laundromat Intake Staff",
-            notes: isDelivery ? "Package delivered safely to customer." : "Laundry items delivered to facility.",
+            recipientName: recipient,
+            notes,
+            lat: lastCoords?.lat ?? null,
+            lng: lastCoords?.lng ?? null,
           },
         }),
       });
+      setProofRecipient("");
+      setProofNotes("");
       await fetchJobs();
     } catch (err) {
       alert("Error completing task: " + (err as Error).message);
@@ -230,6 +371,22 @@ export default function Dispatch() {
             </div>
             <div className="flex items-center gap-2">
               <ThemeToggle />
+              <button
+                onClick={() => {
+                  setShowNotifications((prev) => !prev);
+                  if (!showNotifications) fetchNotifications();
+                }}
+                title="Notifications"
+                className="relative p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-slate-500 dark:text-slate-400"
+                aria-label="Notifications"
+              >
+                <Bell size={15} />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-1 text-[8px] font-black text-white">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
               <button onClick={fetchJobs} title="Refresh jobs" className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
                 <RefreshCw size={14} className={loading ? "animate-spin text-cyan-600 dark:text-[#0FFFFF]" : "text-slate-500 dark:text-slate-400"} />
               </button>
@@ -253,6 +410,37 @@ export default function Dispatch() {
             </div>
           </header>
 
+          {/* Rider Notifications Panel */}
+          {showNotifications && (
+            <div className="mx-5 mt-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#121e36] p-4 shadow-xl space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-black">Dispatch Alerts ({unreadCount})</p>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button onClick={handleMarkAllNotificationsRead} className="text-[11px] font-bold text-cyan-600 dark:text-[#0FFFFF] cursor-pointer">
+                      Mark all read
+                    </button>
+                  )}
+                  <button onClick={() => setShowNotifications(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+              {notifications.length === 0 ? (
+                <p className="text-slate-400 text-center py-2">No dispatch notifications yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {notifications.map((n) => (
+                    <div key={n.id} className={`rounded-xl p-2.5 ${n.isRead ? "bg-slate-50 dark:bg-[#0d1629] opacity-75" : "bg-cyan-50/70 dark:bg-cyan-950/30"}`}>
+                      <p className="font-bold">{n.title}</p>
+                      <p className="text-slate-500 dark:text-slate-400 mt-0.5">{n.body}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* VIEW: HOME (Active Job) */}
           {activeNav === "Home" && (
             <main className="space-y-5 px-5 pt-4">
@@ -266,7 +454,7 @@ export default function Dispatch() {
                   <p className="mt-1 text-[10px] text-slate-400">Active Tasks</p>
                 </div>
                 <div className="rounded-2xl border border-slate-100 p-4 text-center shadow-sm">
-                  <p className="text-2xl font-black">{currentRider.totalDeliveries}</p>
+                  <p className="text-2xl font-black">{completedJobs.length || currentRider.totalDeliveries}</p>
                   <p className="mt-1 text-[10px] text-slate-400">Delivered</p>
                 </div>
                 <div className="rounded-2xl border border-slate-100 p-4 text-center shadow-sm">
@@ -296,77 +484,114 @@ export default function Dispatch() {
                   </div>
                 ) : (
                   <div className="overflow-hidden rounded-3xl border border-slate-100 shadow-sm bg-white">
-                    {/* Simulated Map Header */}
-                    <div className="grid h-36 place-items-center bg-gradient-to-br from-cyan-50 to-slate-100 border-b border-slate-100 relative">
-                      <div className="text-center">
-                        <MapPin className="mx-auto text-cyan-600 animate-bounce" size={32} />
-                        <p className="mt-1 text-xs font-black text-slate-700">45 Victoria Island Blvd, Lagos</p>
-                        <p className="text-[10px] text-slate-400">Estimated distance: 3.2 km (12 mins)</p>
+                    {/* Live Route & Location Header */}
+                    <div className="grid min-h-36 p-4 place-items-center bg-gradient-to-br from-cyan-50 to-slate-100 dark:from-[#0f2438] dark:to-[#0d1629] border-b border-slate-100 dark:border-slate-800 relative">
+                      <div className="text-center pt-5">
+                        <MapPin className="mx-auto text-cyan-600 dark:text-[#0FFFFF] animate-bounce" size={28} />
+                        <p className="mt-1 text-xs font-black text-slate-800 dark:text-white">
+                          {activeJob.address || "Address on file with hub"}
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {routeSummary || gpsStatus}
+                        </p>
                       </div>
-                      <div className="absolute top-3 left-3 rounded-lg bg-white/90 px-2.5 py-1 text-[10px] font-bold shadow-sm">
+                      <div className="absolute top-3 left-3 rounded-lg bg-white/90 dark:bg-[#0d1629]/90 px-2.5 py-1 text-[10px] font-bold shadow-sm">
                         {activeJob.type === "Delivery" ? "Customer Delivery" : "Customer Pickup"}
                       </div>
+                      {(activeJob.status === "Accepted" || activeJob.status === "InProgress") && (
+                        <button
+                          type="button"
+                          onClick={() => publishLocationPing(activeJob.id)}
+                          className="absolute top-3 right-3 rounded-lg bg-[#0FFFFF] px-2.5 py-1 text-[10px] font-black text-[#071827] shadow-sm cursor-pointer hover:brightness-105"
+                        >
+                          Ping GPS
+                        </button>
+                      )}
                     </div>
 
                     <div className="space-y-4 p-5">
                       <div className="flex justify-between items-start">
                         <div>
                           <p className="text-[10px] uppercase font-bold text-slate-400">Order Number</p>
-                          <p className="font-black text-lg text-cyan-800">{activeJob.orderNumber}</p>
+                          <p className="font-black text-lg text-cyan-800 dark:text-[#0FFFFF]">{activeJob.orderNumber}</p>
                         </div>
-                        <span className="rounded-full bg-cyan-50 px-2.5 py-1 text-[10px] font-bold text-cyan-800 border border-cyan-100">
+                        <span className="rounded-full bg-cyan-50 dark:bg-cyan-950/60 px-2.5 py-1 text-[10px] font-bold text-cyan-800 dark:text-[#0FFFFF] border border-cyan-100 dark:border-cyan-900">
                           {activeJob.orderStatus}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-3 bg-slate-50 p-3 rounded-2xl">
+                      <div className="flex items-center gap-3 bg-slate-50 dark:bg-[#121e36] p-3 rounded-2xl">
                         <div className="grid h-10 w-10 place-items-center rounded-full bg-[#0FFFFF] font-black text-[#071827]">
-                          JC
+                          {(activeJob.customerName || "CU").slice(0, 2).toUpperCase()}
                         </div>
-                        <div className="flex-1">
-                          <p className="font-extrabold text-sm">John Customer</p>
-                          <p className="text-[10px] text-slate-400">45 Victoria Island Blvd, Lagos</p>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-extrabold text-sm truncate">{activeJob.customerName || "Savi Customer"}</p>
+                          <p className="text-[10px] text-slate-400 truncate">{activeJob.address || "Lagos, Nigeria"}</p>
                         </div>
-                        <a href="tel:08012345678" className="rounded-full bg-white p-2 text-cyan-700 shadow-sm hover:bg-cyan-50">
-                          <Phone size={16} />
-                        </a>
+                        {activeJob.customerPhone && (
+                          <a
+                            href={`tel:${activeJob.customerPhone}`}
+                            className="rounded-full bg-white dark:bg-[#0d1629] p-2 text-cyan-700 dark:text-[#0FFFFF] shadow-sm hover:bg-cyan-50"
+                            title={`Call ${activeJob.customerPhone}`}
+                          >
+                            <Phone size={16} />
+                          </a>
+                        )}
                       </div>
 
-                      <div className="space-y-2 rounded-2xl bg-slate-50 p-3.5 text-xs">
+                      <div className="space-y-2 rounded-2xl bg-slate-50 dark:bg-[#121e36] p-3.5 text-xs">
                         <div className="flex gap-2.5">
-                          <MapPin className="shrink-0 text-cyan-600" size={16} />
+                          <MapPin className="shrink-0 text-cyan-600 dark:text-[#0FFFFF]" size={16} />
                           <div>
                             <p className="text-[10px] font-bold uppercase text-slate-400">Address</p>
-                            <p className="font-bold text-slate-700">45 Victoria Island Blvd, Lagos</p>
+                            <p className="font-bold text-slate-700 dark:text-slate-200">{activeJob.address || "See dispatch sheet"}</p>
                           </div>
                         </div>
-                        <div className="flex gap-2.5">
-                          <Clock3 className="shrink-0 text-cyan-600" size={16} />
-                          <div>
-                            <p className="text-[10px] font-bold uppercase text-slate-400">Pickup Window</p>
-                            <p className="font-bold text-slate-700">Today • Business Hours</p>
+                        {(activeJob.status === "Accepted" || activeJob.status === "InProgress") && (
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                              Auto GPS Telemetry ({gpsSharing ? "ON" : "PAUSED"})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setGpsSharing((prev) => !prev)}
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black cursor-pointer ${
+                                gpsSharing ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {gpsSharing ? "Sharing" : "Paused"}
+                            </button>
                           </div>
-                        </div>
+                        )}
                       </div>
 
                       {/* Dynamic Workflow Buttons */}
-                      <div className="space-y-2 pt-1">
+                      <div className="space-y-2.5 pt-1">
                         {activeJob.status === "Assigned" && (
-                          <button
-                            disabled={actionLoading}
-                            onClick={handleAcceptJob}
-                            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0FFFFF] py-3.5 font-black text-[#071827] shadow-sm hover:opacity-90 transition-opacity disabled:opacity-50"
-                          >
-                            <CheckCircle2 size={18} />
-                            {actionLoading ? "Accepting..." : "Accept Assignment"}
-                          </button>
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              disabled={actionLoading}
+                              onClick={handleRejectJob}
+                              className="col-span-1 rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 py-3.5 text-xs font-black text-red-600 dark:text-red-400 hover:bg-red-100 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                            <button
+                              disabled={actionLoading}
+                              onClick={handleAcceptJob}
+                              className="col-span-2 flex items-center justify-center gap-2 rounded-2xl bg-[#0FFFFF] py-3.5 text-xs font-black text-[#071827] shadow-sm hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                            >
+                              <CheckCircle2 size={16} />
+                              {actionLoading ? "Accepting..." : "Accept Assignment"}
+                            </button>
+                          </div>
                         )}
 
                         {activeJob.status === "Accepted" && (
                           <button
                             disabled={actionLoading}
                             onClick={handleStartNavigation}
-                            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0FFFFF] py-3.5 font-black text-[#071827] shadow-sm hover:opacity-90 transition-opacity disabled:opacity-50"
+                            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0FFFFF] py-3.5 font-black text-[#071827] shadow-sm hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
                           >
                             <Navigation size={18} />
                             {actionLoading ? "Starting..." : "Start Navigation (On the way)"}
@@ -374,18 +599,41 @@ export default function Dispatch() {
                         )}
 
                         {activeJob.status === "InProgress" && (
-                          <button
-                            disabled={actionLoading}
-                            onClick={handleCompleteTask}
-                            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-white py-3.5 font-black shadow-sm hover:bg-emerald-600 transition-colors disabled:opacity-50"
-                          >
-                            <CheckCircle2 size={18} />
-                            {actionLoading
-                              ? "Completing..."
-                              : activeJob.type === "Delivery"
-                              ? "Confirm Delivery to Customer"
-                              : "Confirm Pickup & Hand-off to Hub"}
-                          </button>
+                          <div className="space-y-2.5 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5">
+                            <p className="text-[11px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                              Proof of {activeJob.type === "Delivery" ? "Delivery" : "Pickup Handoff"}
+                            </p>
+                            <input
+                              type="text"
+                              value={proofRecipient}
+                              onChange={(e) => setProofRecipient(e.target.value)}
+                              placeholder={
+                                activeJob.type === "Delivery"
+                                  ? `Recipient name (default: ${activeJob.customerName || "Customer"})`
+                                  : "Hub intake staff name (default: Intake Staff)"
+                              }
+                              className="w-full rounded-xl border border-emerald-200 dark:border-slate-700 bg-white dark:bg-[#0d1629] px-3 py-2 text-xs outline-none focus:border-[#0FFFFF]"
+                            />
+                            <input
+                              type="text"
+                              value={proofNotes}
+                              onChange={(e) => setProofNotes(e.target.value)}
+                              placeholder="Handoff notes (e.g. 6 garments handed to gate security)"
+                              className="w-full rounded-xl border border-emerald-200 dark:border-slate-700 bg-white dark:bg-[#0d1629] px-3 py-2 text-xs outline-none focus:border-[#0FFFFF]"
+                            />
+                            <button
+                              disabled={actionLoading}
+                              onClick={handleCompleteTask}
+                              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-white py-3.5 text-xs font-black shadow-sm hover:bg-emerald-700 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <CheckCircle2 size={18} />
+                              {actionLoading
+                                ? "Submitting Proof..."
+                                : activeJob.type === "Delivery"
+                                ? "Submit Proof & Confirm Delivery"
+                                : "Submit Proof & Confirm Hub Handoff"}
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -422,9 +670,9 @@ export default function Dispatch() {
                         {j.status}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-600 flex items-center gap-1.5">
-                      <MapPin size={14} className="text-cyan-600" />
-                      45 Victoria Island Blvd, Lagos
+                    <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                      <MapPin size={14} className="text-cyan-600 dark:text-[#0FFFFF]" />
+                      {j.address || "Address on file"}
                     </div>
                     <button
                       onClick={() => setActiveNav("Home")}

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -70,7 +71,7 @@ func transition(tx pgx.Tx, r *http.Request, oid, to, user, role, note string) er
 
 func (h *Handler) Riders(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CurrentClaims(r)
-	rows, err := h.db.Query(r.Context(), `SELECT dr."id",u."firstName",u."lastName",dr."availability"::text,dr."rating",dr."totalDeliveries",dr."businessId" FROM "DispatchRiderProfile" dr JOIN "User" u ON u."id"=dr."userId" WHERE dr."isActive"=true AND ($1='Admin' OR dr."businessId" IN (SELECT "id" FROM "Business" WHERE "ownerUserId"=$2 UNION SELECT "businessId" FROM "StaffProfile" WHERE "userId"=$2 AND "isActive"=true)) ORDER BY u."firstName"`, c.UserType, c.Subject)
+	rows, err := h.db.Query(r.Context(), `SELECT dr."id",COALESCE(u."fullName",''),COALESCE(u."phone",''),COALESCE(u."email",''),dr."availability"::text,dr."rating",dr."totalDeliveries",dr."businessId" FROM "DispatchRiderProfile" dr JOIN "User" u ON u."id"=dr."userId" WHERE dr."isActive"=true AND ($1='Admin' OR dr."businessId" IN (SELECT "id" FROM "Business" WHERE "ownerUserId"=$2 UNION SELECT "businessId" FROM "StaffProfile" WHERE "userId"=$2 AND "isActive"=true)) ORDER BY COALESCE(u."fullName",u."email",'')`, c.UserType, c.Subject)
 	if err != nil {
 		httpx.Error(w, 500, "Could not load riders")
 		return
@@ -78,11 +79,22 @@ func (h *Handler) Riders(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, fn, ln, av, bid string
+		var id, full, phone, email, av, bid string
 		var rating float64
 		var total int
-		if rows.Scan(&id, &fn, &ln, &av, &rating, &total, &bid) == nil {
-			out = append(out, map[string]any{"id": id, "firstName": fn, "lastName": ln, "availability": av, "rating": rating, "totalDeliveries": total, "businessId": bid})
+		if rows.Scan(&id, &full, &phone, &email, &av, &rating, &total, &bid) == nil {
+			parts := strings.Fields(full)
+			fn, ln := full, ""
+			if len(parts) >= 1 {
+				fn = parts[0]
+			}
+			if len(parts) >= 2 {
+				ln = strings.Join(parts[1:], " ")
+			}
+			if fn == "" {
+				fn = email
+			}
+			out = append(out, map[string]any{"id": id, "firstName": fn, "lastName": ln, "fullName": full, "phone": phone, "email": email, "availability": av, "rating": rating, "totalDeliveries": total, "businessId": bid})
 		}
 	}
 	httpx.JSON(w, 200, map[string]any{"riders": out})
@@ -229,7 +241,7 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Jobs(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CurrentClaims(r)
-	rows, err := h.db.Query(r.Context(), `SELECT dt."id",dt."orderId",dt."type"::text,dt."status"::text,dt."assignedAt",o."orderNumber",o."status"::text FROM "DispatchTask" dt JOIN "DispatchRiderProfile" dr ON dr."id"=dt."riderId" JOIN "Order" o ON o."id"=dt."orderId" WHERE dr."userId"=$1 AND dr."isActive"=true AND dt."status" NOT IN ('Completed','Cancelled') ORDER BY dt."createdAt" DESC`, c.Subject)
+	rows, err := h.db.Query(r.Context(), `SELECT dt."id",dt."orderId",dt."type"::text,dt."status"::text,dt."assignedAt",dt."completedAt",o."orderNumber",o."status"::text,COALESCE(cu."fullName",''),COALESCE(cu."phone",''),COALESCE(pa."line1",''),COALESCE(pa."city",''),pa."lat",pa."lng",COALESCE(da."line1",''),COALESCE(da."city",''),da."lat",da."lng" FROM "DispatchTask" dt JOIN "DispatchRiderProfile" dr ON dr."id"=dt."riderId" JOIN "Order" o ON o."id"=dt."orderId" JOIN "CustomerProfile" cp ON cp."id"=o."customerId" JOIN "User" cu ON cu."id"=cp."userId" LEFT JOIN "Address" pa ON pa."id"=o."pickupAddressId" LEFT JOIN "Address" da ON da."id"=o."deliveryAddressId" WHERE dr."userId"=$1 AND dr."isActive"=true AND dt."status" NOT IN ('Cancelled','Rejected') ORDER BY dt."createdAt" DESC LIMIT 50`, c.Subject)
 	if err != nil {
 		httpx.Error(w, 500, "Could not load jobs")
 		return
@@ -237,10 +249,21 @@ func (h *Handler) Jobs(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, oid, typ, status, no, os string
-		var at *time.Time
-		if rows.Scan(&id, &oid, &typ, &status, &at, &no, &os) == nil {
-			out = append(out, map[string]any{"id": id, "orderId": oid, "type": typ, "status": status, "assignedAt": at, "orderNumber": no, "orderStatus": os})
+		var id, oid, typ, status, no, os, cname, cphone, pLine1, pCity, dLine1, dCity string
+		var at, completed *time.Time
+		var pLat, pLng, dLat, dLng *float64
+		if rows.Scan(&id, &oid, &typ, &status, &at, &completed, &no, &os, &cname, &cphone, &pLine1, &pCity, &pLat, &pLng, &dLine1, &dCity, &dLat, &dLng) == nil {
+			address := strings.Trim(strings.Join([]string{pLine1, pCity}, ", "), ", ")
+			targetLat, targetLng := pLat, pLng
+			if typ == "Delivery" && dLine1 != "" {
+				address = strings.Trim(strings.Join([]string{dLine1, dCity}, ", "), ", ")
+				targetLat, targetLng = dLat, dLng
+			}
+			out = append(out, map[string]any{
+				"id": id, "orderId": oid, "type": typ, "status": status, "assignedAt": at, "completedAt": completed,
+				"orderNumber": no, "orderStatus": os, "customerName": cname, "customerPhone": cphone,
+				"address": address, "targetLat": targetLat, "targetLng": targetLng,
+			})
 		}
 	}
 	httpx.JSON(w, 200, map[string]any{"jobs": out})
