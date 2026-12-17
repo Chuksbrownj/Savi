@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// ParseCents converts a PostgreSQL NUMERIC text value to integer minor units.
-// Savi stores NGN monetary values with two decimal places and never uses float64 for calculations.
+// ParseCents parses a PostgreSQL numeric string into exact integer minor units.
 func ParseCents(s string) (int64, error) {
 	s = strings.TrimSpace(s)
 	neg := strings.HasPrefix(s, "-")

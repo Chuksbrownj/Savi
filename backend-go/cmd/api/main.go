@@ -58,23 +58,29 @@ func main() {
 	mh := management.New(db)
 	adh := admin.New(db, cfg.PaymentConfigEncryptionKey)
 	aih := ai.New(cfg.GeminiAPIKey)
+	apiLimiter := httpx.NewRateLimiter(120, 40)
+	authLimiter := httpx.NewRateLimiter(15, 10)
+	aiLimiter := httpx.NewRateLimiter(10, 5)
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer, middleware.Timeout(30*time.Second))
 	r.Use(httpx.CORS(cfg.AllowedOrigins))
 	r.Get("/health", health.Handler(db))
-	r.Get("/api/v1", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"service":"savi-go-api","version":"v1"}`))
-	})
-	r.Route("/api/v1/auth", func(r chi.Router) {
-		r.Post("/register", ah.Register)
-		r.Post("/login", ah.Login)
-		r.Post("/refresh", ah.Refresh)
-		r.Post("/logout", ah.Logout)
-		r.With(ah.Authenticate).Get("/me", ah.Me)
-	})
-	// Optional AI assistant. The provider key remains server-side.
-	r.Post("/api/v1/ai/chat", aih.Chat)
+	r.Group(func(r chi.Router) {
+		r.Use(apiLimiter.Middleware)
+		r.Get("/api/v1", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"service":"savi-go-api","version":"v1"}`))
+		})
+		r.Route("/api/v1/auth", func(r chi.Router) {
+			r.Use(authLimiter.Middleware)
+			r.Post("/register", ah.Register)
+			r.Post("/login", ah.Login)
+			r.Post("/refresh", ah.Refresh)
+			r.Post("/logout", ah.Logout)
+			r.With(ah.Authenticate).Get("/me", ah.Me)
+		})
+		// Optional Gemini assistant with server-side API key.
+		r.With(aiLimiter.Middleware).Post("/api/v1/ai/chat", aih.Chat)
 
 	// Public catalogue: prices are read from the server-owned database.
 	r.Get("/api/v1/services", cat.Services)
@@ -165,10 +171,11 @@ func main() {
 	// Scheduler endpoint for Cloudflare Cron/Workers. Protected by a dedicated shared secret.
 	r.Post("/api/v1/system/orders/auto-complete", jh.AutoComplete)
 
-	// RBAC proof endpoints. Feature modules will reuse these middleware guards as they are ported.
+	// RBAC proof endpoints for role middleware verification.
 	r.With(ah.Authenticate, auth.RequireRoles(auth.RoleBusinessOwner, auth.RoleStaff, auth.RoleAdmin)).Get("/api/v1/business/secure", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"ok":true}`)) })
 	r.With(ah.Authenticate, auth.RequireRoles(auth.RoleDispatchRider, auth.RoleAdmin)).Get("/api/v1/dispatch/secure", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"ok":true}`)) })
 	r.With(ah.Authenticate, auth.RequireRoles(auth.RoleAdmin)).Get("/api/v1/admin/secure", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"ok":true}`)) })
+	})
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Printf("Savi Go API listening on :%s", cfg.Port)

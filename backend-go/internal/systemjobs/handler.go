@@ -15,8 +15,7 @@ type Handler struct {
 
 func New(db *pgxpool.Pool, secret string) *Handler { return &Handler{db: db, secret: secret} }
 
-// AutoComplete closes Delivered orders that have waited 48 hours for customer confirmation.
-// It is intended for Cloudflare Cron/Workers or another scheduler and requires a shared secret.
+// AutoComplete closes Delivered orders idle for 48 hours; requires X-Savi-Cron-Secret.
 func (h *Handler) AutoComplete(w http.ResponseWriter, r *http.Request) {
 	got := r.Header.Get("X-Savi-Cron-Secret")
 	if h.secret == "" || len(got) != len(h.secret) || subtle.ConstantTimeCompare([]byte(got), []byte(h.secret)) != 1 {

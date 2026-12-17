@@ -13,8 +13,9 @@ import (
 )
 
 type Flutterwave struct {
-	secret string
-	client *http.Client
+	secret  string
+	baseURL string
+	client  *http.Client
 }
 type Verified struct {
 	TransactionID, Reference, Currency, Status string
@@ -23,7 +24,7 @@ type Verified struct {
 }
 
 func NewFlutterwave(secret string) *Flutterwave {
-	return &Flutterwave{secret: secret, client: &http.Client{Timeout: 20 * time.Second}}
+	return &Flutterwave{secret: secret, baseURL: "https://api.flutterwave.com/v3", client: &http.Client{Timeout: 20 * time.Second}}
 }
 func (f *Flutterwave) request(ctx context.Context, method, path string, body any) ([]byte, error) {
 	var rd io.Reader
@@ -31,7 +32,11 @@ func (f *Flutterwave) request(ctx context.Context, method, path string, body any
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "https://api.flutterwave.com/v3"+path, rd)
+	base := f.baseURL
+	if base == "" {
+		base = "https://api.flutterwave.com/v3"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base+path, rd)
 	if err != nil {
 		return nil, err
 	}

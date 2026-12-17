@@ -12,8 +12,9 @@ import (
 )
 
 type Handler struct {
-	key    string
-	client *http.Client
+	key      string
+	endpoint string
+	client   *http.Client
 }
 type chatRequest struct {
 	Message string        `json:"message"`
@@ -25,10 +26,14 @@ type historyItem struct {
 }
 
 func New(key string) *Handler {
-	return &Handler{key: key, client: &http.Client{Timeout: 20 * time.Second}}
+	return &Handler{
+		key:      key,
+		endpoint: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+		client:   &http.Client{Timeout: 20 * time.Second},
+	}
 }
 
-// Chat preserves the optional Gemini assistant from the TypeScript API without importing a Google SDK.
+// Chat proxies requests to Gemini while keeping the API key server-side.
 func (h *Handler) Chat(w http.ResponseWriter, r *http.Request) {
 	if h.key == "" {
 		httpx.Error(w, 503, "Gemini API key is not configured")
@@ -49,7 +54,11 @@ func (h *Handler) Chat(w http.ResponseWriter, r *http.Request) {
 	}
 	contents = append(contents, map[string]any{"role": "user", "parts": []map[string]string{{"text": in.Message}}})
 	body, _ := json.Marshal(map[string]any{"contents": contents, "generationConfig": map[string]any{"maxOutputTokens": 1000}})
-	endpoint := "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + url.QueryEscape(h.key)
+	base := h.endpoint
+	if base == "" {
+		base = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+	}
+	endpoint := base + "?key=" + url.QueryEscape(h.key)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		httpx.Error(w, 500, "Could not create AI request")

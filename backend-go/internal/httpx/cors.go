@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// CORS restricts browser API access to the configured Savi frontend origins.
-// An empty allow-list intentionally allows no cross-origin browser requests.
+// CORS enforces the configured origin allow-list and rejects unlisted cross-origin browser requests.
 func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 	allowed := make(map[string]struct{}, len(allowedOrigins))
 	for _, origin := range allowedOrigins {

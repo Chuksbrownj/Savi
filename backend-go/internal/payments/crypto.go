@@ -46,8 +46,7 @@ func decryptProviderConfig(payload, keyHex string) (map[string]string, error) {
 	return out, nil
 }
 
-// EncryptProviderConfig encrypts payment-provider credentials with AES-256-GCM.
-// The API never returns the encrypted payload or plaintext credentials.
+// EncryptProviderConfig encrypts payment provider credentials using AES-256-GCM.
 func EncryptProviderConfig(values map[string]string, keyHex string) (string, error) {
 	key, err := hex.DecodeString(keyHex)
 	if err != nil || len(key) != 32 {
