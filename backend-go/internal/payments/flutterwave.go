@@ -44,7 +44,8 @@ func (f *Flutterwave) request(ctx context.Context, method, path string, body any
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	var envelope struct {
-		Status, Message string `json:"status"`
+		Status  string `json:"status"`
+		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(b, &envelope)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || envelope.Status == "error" {
