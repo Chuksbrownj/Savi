@@ -1,9 +1,7 @@
 version: '3.8'
 
 services:
-  # ============================================================================
-  # 1. Elasticsearch 8 for Pelias Geocoding & Address Indexing
-  # ============================================================================
+  # 1. Elasticsearch 8 for Pelias geocoding and address indexing.
   pelias_elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
     container_name: openmapx_elasticsearch
@@ -23,9 +21,7 @@ services:
     networks:
       - openmapx_net
 
-  # ============================================================================
-  # 2. Pelias API (Search, Autocomplete, Reverse Geocode, Place Lookup)
-  # ============================================================================
+  # 2. Pelias API for search, autocomplete, and reverse geocoding.
   pelias_api:
     image: pelias/api:latest
     container_name: openmapx_pelias_api
@@ -41,9 +37,7 @@ services:
     networks:
       - openmapx_net
 
-  # ============================================================================
-  # 3. Pelias Interpolation Service (Exact Street House Numbers)
-  # ============================================================================
+  # 3. Pelias interpolation service for street house numbers.
   pelias_interpolation:
     image: pelias/interpolation:latest
     container_name: openmapx_pelias_interpolation
@@ -57,9 +51,7 @@ services:
     networks:
       - openmapx_net
 
-  # ============================================================================
-  # 4. Valhalla Routing Engine (Dispatch Rider Motorcycle & Auto Routing)
-  # ============================================================================
+  # 4. Valhalla routing engine for motorcycle and auto dispatch routes.
   valhalla:
     image: gisops/valhalla:latest
     container_name: openmapx_valhalla
@@ -76,9 +68,7 @@ services:
     networks:
       - openmapx_net
 
-  # ============================================================================
-  # 5. TileServer GL (OpenStreetMap Vector & Raster Tiles for Lagos/Nigeria)
-  # ============================================================================
+  # 5. TileServer GL for Lagos and Nigeria map tiles.
   tileserver:
     image: maptiler/tileserver-gl:latest
     container_name: openmapx_tileserver
@@ -89,9 +79,7 @@ services:
     networks:
       - openmapx_net
 
-  # ============================================================================
-  # 6. Unified OpenMapX API Gateway (Nginx Reverse Proxy with CORS)
-  # ============================================================================
+  # 6. Unified OpenMapX Nginx API gateway with CORS.
   openmapx_gateway:
     image: nginx:alpine
     container_name: openmapx_gateway

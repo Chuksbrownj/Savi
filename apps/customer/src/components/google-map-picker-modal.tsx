@@ -107,7 +107,7 @@ export function GoogleMapPickerModal({
       const results = await searchOpenMapX(q);
       const candidatesList = [...results];
 
-      // If query has length >= 3, allow user to select their exact typed text as a 1-tap option
+      // Offer exact typed query as a 1-tap option when length >= 3.
       if (q.length >= 3) {
         const topLat = candidatesList[0] ? candidatesList[0].lat : currentLat;
         const topLng = candidatesList[0] ? candidatesList[0].lng : currentLng;

@@ -39,8 +39,7 @@ async function assertPreconditions(orderId: string, from: OrderStatus, to: Order
     if (!task) throw new OrderTransitionError("PRECONDITION_FAILED", "Assign a delivery rider before moving the order to DeliveryAssigned.");
   }
   if (from === OrderStatus.AwaitingPayment && to === OrderStatus.PaymentConfirmed) {
-    // Manual confirmation is permitted for Business/Admin in Phase 3. Phase 4 will
-    // replace/augment this with verified provider webhooks and amount reconciliation.
+    // Manual confirmation allowed for Business/Admin; webhooks handle automated verification.
     return;
   }
 }

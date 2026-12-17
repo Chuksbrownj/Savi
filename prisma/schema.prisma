@@ -1,5 +1,4 @@
-// This is your Prisma schema file.
-// Phase 2: Complete 20-entity schema for the Laundry Management Platform
+// Savi PostgreSQL schema for orders, payments, dispatch, and operations.
 
 generator client {
   provider   = "prisma-client-js"

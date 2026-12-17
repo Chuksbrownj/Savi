@@ -389,8 +389,7 @@ export default function CustomerApp() {
       async (pos) => {
         const { latitude, longitude, accuracy } = pos.coords;
 
-        // If accuracy is broad (> 1200m, typical of Nigerian ISP Wi-Fi / cell towers)
-        // and user has already entered a street address, do not overwrite their street with Oshodi/Ikeja
+        // Keep user's typed street when coarse ISP/cell GPS accuracy exceeds 1200m.
         if (accuracy > 1200 && orderStreet && orderStreet !== "14 Admiralty Way, Lekki Phase 1") {
           setLocatingUser(false);
           setShowMapPicker(true);

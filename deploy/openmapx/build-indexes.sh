@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ==============================================================================
-# OpenMapX Pelias & Valhalla Index Builder
-# ==============================================================================
+# OpenMapX Pelias and Valhalla index builder.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"

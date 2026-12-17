@@ -26,7 +26,7 @@ export async function reconcileVerifiedPayment(paymentId: string, verified: Veri
     const fullyPaid = paidTotal + 0.0001 >= orderTotal;
     const paymentStatus = fullyPaid ? PaymentStatus.Paid : paidTotal > 0 ? PaymentStatus.PartiallyPaid : PaymentStatus.Pending;
     const orderData: any = { paymentStatus };
-    // Required dispatch fees unlock pickup even for Part / PayOnDelivery. The remaining laundry balance stays visible.
+    // Paid dispatch fees unlock pickup; remaining laundry balance stays visible.
     if (upfrontSatisfied && payment.order.status === OrderStatus.AwaitingPayment) orderData.status = OrderStatus.PaymentConfirmed;
     await tx.order.update({ where: { id: payment.orderId }, data: orderData });
     if (orderData.status) {

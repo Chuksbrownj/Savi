@@ -1,9 +1,4 @@
-/**
- * OpenMapX & Multi-Engine Geospatial Client for Savi
- *
- * Connects to self-hosted OpenMapX (Pelias geocoding + Valhalla routing)
- * with graceful failover to verified Lagos streets, Photon, and OSM.
- */
+// OpenMapX geospatial client with verified Lagos streets, Photon, and OSM fallbacks.
 
 export interface MapSuggestion {
   id: string;
@@ -104,9 +99,7 @@ export const VERIFIED_LAGOS_STREETS = [
   },
 ];
 
-/**
- * Searches for addresses across OpenMapX Pelias and fallback geocoders.
- */
+// Searches addresses across OpenMapX Pelias and fallback geocoders.
 export async function searchOpenMapX(
   query: string,
   options?: { lat?: number; lng?: number; limit?: number }
@@ -337,9 +330,7 @@ export async function searchOpenMapX(
   return candidates;
 }
 
-/**
- * High-precision reverse geocoding from coordinates to street address and landmark.
- */
+// Reverse geocodes coordinates into street address and landmark details.
 export async function reverseGeocodeOpenMapX(
   lat: number,
   lng: number

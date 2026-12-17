@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ==============================================================================
-# OpenMapX Nigeria / Lagos Geospatial Data Downloader
-# ==============================================================================
+# OpenMapX Nigeria and Lagos geospatial data downloader.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA_DIR="${SCRIPT_DIR}/data"

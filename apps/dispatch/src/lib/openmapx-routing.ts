@@ -1,9 +1,4 @@
-/**
- * OpenMapX Valhalla Routing Client for Savi Dispatch
- *
- * Provides turn-by-turn routing, road distance (km), and ETA estimation
- * for dispatch riders (motorcycle/auto) using the self-hosted Valhalla service.
- */
+// OpenMapX Valhalla routing client with Haversine distance and ETA fallback.
 
 export interface RouteLocation {
   lat: number;
@@ -24,9 +19,7 @@ const OPENMAPX_URL =
   process.env.NEXT_PUBLIC_MAP_SERVICE_URL ||
   "";
 
-/**
- * Calculates road routing distance & travel duration between origin and destination.
- */
+// Calculates road distance and travel duration between origin and destination.
 export async function calculateRoute(
   origin: RouteLocation,
   destination: RouteLocation,
@@ -98,9 +91,7 @@ export async function calculateRoute(
   };
 }
 
-/**
- * Standard Haversine formula for great-circle distance between two GPS coordinates.
- */
+// Computes Haversine great-circle distance in kilometers between two coordinates.
 function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371; // Earth radius in km
   const dLat = toRad(lat2 - lat1);

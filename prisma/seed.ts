@@ -115,8 +115,7 @@ async function main() {
     where: { name: 'DispatchRider' },
   });
 
-  // 2. Users & Profiles
-  // Owner
+  // 2. Seed Users & Profiles (Owner)
   const owner = await prisma.user.upsert({
     where: { email: 'owner@savi.app' },
     update: {},
