@@ -329,30 +329,30 @@ export default function SuperAdmin() {
         <div className="mt-12 pt-6 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
           <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">Live Web App Links</p>
           <a
-            href="http://localhost:3001"
+            href={process.env.NEXT_PUBLIC_BUSINESS_URL || "http://localhost:3001"}
             target="_blank"
             rel="noreferrer"
             className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-[#121c33] hover:bg-slate-100 dark:hover:bg-slate-800/80 text-xs font-bold text-slate-700 dark:text-slate-200 border border-transparent dark:border-slate-800/60"
           >
-            <span>Business Portal (3001)</span>
+            <span>Business Portal</span>
             <ExternalLink size={12} className="text-slate-400 dark:text-slate-500" />
           </a>
           <a
-            href="http://localhost:3002"
+            href={process.env.NEXT_PUBLIC_CUSTOMER_URL || "http://localhost:3002"}
             target="_blank"
             rel="noreferrer"
             className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-[#121c33] hover:bg-slate-100 dark:hover:bg-slate-800/80 text-xs font-bold text-slate-700 dark:text-slate-200 border border-transparent dark:border-slate-800/60"
           >
-            <span>Customer App (3002)</span>
+            <span>Customer App</span>
             <ExternalLink size={12} className="text-slate-400 dark:text-slate-500" />
           </a>
           <a
-            href="http://localhost:3004"
+            href={process.env.NEXT_PUBLIC_DISPATCH_URL || "http://localhost:3004"}
             target="_blank"
             rel="noreferrer"
             className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-[#121c33] hover:bg-slate-100 dark:hover:bg-slate-800/80 text-xs font-bold text-slate-700 dark:text-slate-200 border border-transparent dark:border-slate-800/60"
           >
-            <span>Dispatch App (3004)</span>
+            <span>Dispatch App</span>
             <ExternalLink size={12} className="text-slate-400 dark:text-slate-500" />
           </a>
         </div>

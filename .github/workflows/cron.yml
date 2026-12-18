@@ -1,0 +1,25 @@
+name: Savi Order Auto-Complete Cron
+
+on:
+  schedule:
+    # Runs every 6 hours to auto-complete Delivered orders older than 48h.
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  auto-complete:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Go API auto-complete job
+        env:
+          SAVI_API_URL: ${{ secrets.SAVI_API_URL }}
+          SAVI_CRON_SECRET: ${{ secrets.SAVI_CRON_SECRET }}
+        run: |
+          if [ -z "${SAVI_API_URL}" ] || [ -z "${SAVI_CRON_SECRET}" ]; then
+            echo "Set SAVI_API_URL and SAVI_CRON_SECRET repository secrets first." >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 60 \
+            -X POST "${SAVI_API_URL%/}/api/v1/system/orders/auto-complete" \
+            -H "X-Savi-Cron-Secret: ${SAVI_CRON_SECRET}"
+          echo
